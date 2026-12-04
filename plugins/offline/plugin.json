@@ -1,0 +1,9 @@
+{
+    "id": "offline",
+    "name": "Download to Mac",
+    "description": "In the Mac app: download movies and episodes from the server library to watch without a connection (hotel Wi-Fi, planes). Shows nothing in browsers or older app builds.",
+    "version": "0.1.0",
+    "defaultEnabled": true,
+    "server": null,
+    "env": []
+}

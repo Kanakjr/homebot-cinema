@@ -111,6 +111,8 @@ nothing. Each contribution renders inside an error boundary: a crashing plugin h
 | `metaDetailsSections` | `{ id, Component({ type, id, videoId, meta }) }` | Title page, under the description |
 | `accents` | `{ key, label, color, secondary }` | Accent palette (profile editor, Appearance) |
 | `serverLibraryTiles` | `{ id, Component({ admin }) }` | Server library, after the title grid (e.g. the Locked folder tile) |
+| `serverTitleActions` | `{ id, Component({ item, season, className }) }`: `item` is `GET /api/library/:id`, `season` the season shown (series) | A title on the server (`#/server/<id>`): hero buttons, after the built-in ones |
+| `serverFileActions` | `{ id, Component({ item, file, label, className }) }`: `file` is one of `item`'s files, `label` e.g. `S1E2` | Each file row of that title, after Save |
 
 Import core UI through the `stremio/...` alias (`stremio/components`, `stremio/common/serverApi`, ...). Never import another
 plugin's files.

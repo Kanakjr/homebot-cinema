@@ -83,6 +83,13 @@ fn main() {
             "set_server",
             "metalfx_toggle",
             "metalfx_status",
+            "offline_go_online",
+            "offline_list",
+            "offline_action",
+            "offline_open_folder",
+            "offline_play",
+            "offline_progress",
+            "offline_poster",
         ]),
     ))
     .expect("failed to run tauri-build");

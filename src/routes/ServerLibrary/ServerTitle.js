@@ -9,9 +9,10 @@ const classnames = require('classnames');
 const { useCore } = require('stremio/core');
 const { api, playServerFile, openInVlc, streamUrl, formatBytes, isAdmin } = require('stremio/common/serverApi');
 const { confirmDialog, promptDialog } = require('stremio/common/dialogs');
+const { PluginSlot } = require('stremio/plugins');
 const styles = require('./styles');
 
-const FileRow = ({ file, label, onPlay, onVlc, onDelete, admin }) => {
+const FileRow = ({ item, file, label, onPlay, onVlc, onDelete, admin }) => {
     const { t } = useTranslation();
     return (
         <div className={styles['row']}>
@@ -25,13 +26,15 @@ const FileRow = ({ file, label, onPlay, onVlc, onDelete, admin }) => {
             <div className={styles['row-actions']}>
                 <button type="button" className={styles['btn-primary-sm']} onClick={() => onPlay(file)}>{t('HOMEBOT_PLAY_TRIANGLE', '▶ Play')}</button>
                 <button type="button" className={styles['btn-sm']} onClick={() => onVlc(file)}>{t('HOMEBOT_VLC', 'VLC')}</button>
-                <a className={styles['btn-sm']} href={`${streamUrl(file.streamId)}?download=1`} download>{t('HOMEBOT_SAVE', 'Save')}</a>
+                {/* the original file (direct=1: no MP4 swap or background remux); the slash keeps the query through Cloudflare */}
+                <a className={styles['btn-sm']} href={`${streamUrl(file.streamId)}/?download=1&direct=1`} download>{t('HOMEBOT_SAVE', 'Save')}</a>
+                <PluginSlot name={'serverFileActions'} item={item} file={file} label={label} className={styles['btn-sm']} />
                 {admin ? <button type="button" className={classnames(styles['btn-sm'], styles['danger'])} onClick={() => onDelete(file)}>{t('DELETE', 'Delete')}</button> : null}
             </div>
         </div>
     );
 };
-FileRow.propTypes = { file: PropTypes.object, label: PropTypes.string, onPlay: PropTypes.func, onVlc: PropTypes.func, onDelete: PropTypes.func, admin: PropTypes.bool };
+FileRow.propTypes = { item: PropTypes.object, file: PropTypes.object, label: PropTypes.string, onPlay: PropTypes.func, onVlc: PropTypes.func, onDelete: PropTypes.func, admin: PropTypes.bool };
 
 const has = (v) => v !== null && v !== undefined;
 
@@ -115,6 +118,7 @@ const ServerTitle = ({ id }) => {
                     <div className={styles['hero-buttons']}>
                         {firstFile ? <button type="button" className={styles['btn-white']} onClick={() => play(firstFile, firstLabel)}>{firstLabel ? t('HOMEBOT_PLAY_TRIANGLE_LABEL', '▶ Play {{label}}', { label: firstLabel }) : t('HOMEBOT_PLAY_TRIANGLE', '▶ Play')}</button> : null}
                         {detailsHref ? <a className={styles['btn']} href={detailsHref}>{t('HOMEBOT_DETAILS_AND_STREAMS', 'Details & streams')}</a> : null}
+                        <PluginSlot name={'serverTitleActions'} item={item} season={current ? current.season : null} className={styles['btn']} />
                         {admin ? <button type="button" className={styles['btn']} onClick={identify}>{t('HOMEBOT_IDENTIFY', 'Identify')}</button> : null}
                         {admin ? <button type="button" className={classnames(styles['btn'], styles['danger'])} onClick={delItem}>{t('HOMEBOT_DELETE_ALL', 'Delete all')}</button> : null}
                     </div>
@@ -136,6 +140,7 @@ const ServerTitle = ({ id }) => {
                 {isSeries && current ? current.episodes.map((ep) => ep.files.map((f) => (
                     <FileRow
                         key={f.id}
+                        item={item}
                         file={f}
                         admin={admin}
                         label={has(ep.episode) ? `S${current.season}E${ep.episode}` : 'Ep ?'}
@@ -145,8 +150,8 @@ const ServerTitle = ({ id }) => {
                     />
                 ))) : null}
                 {isSeries && item.extras && item.extras.length ? <div className={styles['sub-head']}>{t('HOMEBOT_OTHER_FILES', 'Other files')}</div> : null}
-                {isSeries && item.extras ? item.extras.map((f) => <FileRow key={f.id} file={f} admin={admin} label="—" onPlay={(file) => play(file, '')} onVlc={vlc} onDelete={delFile} />) : null}
-                {!isSeries ? item.files.map((f) => <FileRow key={f.id} file={f} admin={admin} label="🎬" onPlay={(file) => play(file, '')} onVlc={vlc} onDelete={delFile} />) : null}
+                {isSeries && item.extras ? item.extras.map((f) => <FileRow key={f.id} item={item} file={f} admin={admin} label="—" onPlay={(file) => play(file, '')} onVlc={vlc} onDelete={delFile} />) : null}
+                {!isSeries ? item.files.map((f) => <FileRow key={f.id} item={item} file={f} admin={admin} label="🎬" onPlay={(file) => play(file, '')} onVlc={vlc} onDelete={delFile} />) : null}
             </div>
         </div>
     );

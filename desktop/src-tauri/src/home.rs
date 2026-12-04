@@ -127,7 +127,7 @@ pub fn reachable(origin: &str) -> bool {
     Url::parse(origin).ok().and_then(|u| status_of(&u, "", START_CONNECT)).is_some()
 }
 
-fn same_origin(a: &Url, b: &Url) -> bool {
+pub(crate) fn same_origin(a: &Url, b: &Url) -> bool {
     a.scheme() == b.scheme() && a.host_str() == b.host_str() && a.port_or_known_default() == b.port_or_known_default()
 }
 
@@ -153,6 +153,14 @@ fn fresh_local_cookie(win: &WebviewWindow, local: &Url) -> Option<Cookie<'static
     all.into_iter().find(|c| {
         c.name() == COOKIE && !c.http_only().unwrap_or(false) && token_ttl(c.value()).map_or(false, |t| t > 60)
     })
+}
+
+/// The Access token to send with the app's own requests (offline downloads): the public sign-in, else the copy on
+/// the local address. Only tokens with more than a minute left. Blocking: never call it on the main thread.
+pub(crate) fn access_token(win: &WebviewWindow, public: &Url, local: Option<&Url>) -> Option<String> {
+    fresh_cookie(win, public)
+        .or_else(|| local.and_then(|l| fresh_local_cookie(win, l)))
+        .map(|c| c.value().to_string())
 }
 
 /// Give the page currently shown at the local address the public sign-in (see the module note). The page must

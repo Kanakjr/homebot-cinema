@@ -43,6 +43,40 @@
         removeEventListener: function (type, cb) { listeners = listeners.filter(function (l) { return l !== cb; }); }
     };
 
+    // "On this Mac" (offline downloads, src-tauri/src/offline.rs). Its presence is how the web UI knows this app can
+    // download: older app builds lack it, so the web UI shows no buttons there. The page names library files by id
+    // only; the app builds the address and picks the folder itself.
+    var offlineListeners = [];
+    var offlineLast = null;
+    function offlineCall(method, arg) {
+        send(JSON.stringify({ id: 0, type: 6, args: [method, arg || {}] }));
+    }
+    window.cinemaDesktop = window.cinemaDesktop || {};
+    window.cinemaDesktop.offline = {
+        version: 1,
+        // items: [{ fileId, size, title, name, type, season, episode, year, imdbId, libraryId, poster, resolution, codec }]
+        add: function (items) { offlineCall('offline-add', { items: items }); },
+        cancel: function (id) { offlineCall('offline-cancel', { id: id }); },
+        open: function () { offlineCall('offline-open'); },
+        sync: function () { offlineCall('offline-sync'); },
+        // cb({ items: [{ id, state, bytes, size, error }] }) on every change; returns the unsubscribe function
+        subscribe: function (cb) {
+            offlineListeners.push(cb);
+            if (offlineLast) { try { cb(offlineLast); } catch (e) { console.error('[offline]', e); } }
+            return function () { offlineListeners = offlineListeners.filter(function (l) { return l !== cb; }); };
+        }
+    };
+    window.__cinemaOfflineDispatch = function (json) {
+        try {
+            offlineLast = typeof json === 'string' ? JSON.parse(json) : json;
+        } catch (e) {
+            return;
+        }
+        offlineListeners.slice().forEach(function (l) {
+            try { l(offlineLast); } catch (e) { console.error('[offline] listener failed', e); }
+        });
+    };
+
     function formatAudioTrack(track, index) {
         var codecMap = {
             'eac3': 'E-AC3', 'ac3': 'AC3', 'truehd': 'TrueHD', 'dts': 'DTS',

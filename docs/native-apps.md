@@ -14,7 +14,7 @@ means faster starts, no washed-out HDR, and no MKV-to-MP4 copies on disk.
 ## Status
 | Platform | Web view + video | State |
 |---|---|---|
-| macOS (Apple Silicon) | WKWebView + libmpv OpenGL render API, VideoToolbox decode | **In `desktop/`**: first-run server screen, direct play, home mode, GameController, Now Playing media keys / Control Center, DMG built and published by CI |
+| macOS (Apple Silicon) | WKWebView + libmpv OpenGL render API, VideoToolbox decode | **In `desktop/`**: first-run server screen, direct play, home mode, GameController, Now Playing media keys / Control Center, offline downloads ("On this Mac", plugin `offline`), DMG built and published by CI |
 | Android | Jetpack Compose + Media3 (ExoPlayer) | **In `android/`**: native companion app for phones/tablets/TV, direct hardware decoding, remote control & cast target/sender |
 | Windows 10/11 | WebView2 + libmpv (D3D11) | Not started |
 | Linux | WebKitGTK + libmpv (EGL) | Not started |
