@@ -17,6 +17,7 @@ const NO_STORE = 'private, no-store';
 const MAX_VIDEOS = 60;
 const MAX_SUB_BYTES = 5 * 1024 * 1024;
 const OUTCOME_TTL_MS = 6 * 60 * 60 * 1000;
+const GRAB_KEEP_MS = 90 * 24 * 60 * 60 * 1000;
 const SUB_CACHE_MS = 10 * 60 * 1000;
 
 const VIDEO_ID = /^tt\d{1,10}(:\d{1,4}:\d{1,5})?$/;
@@ -65,6 +66,22 @@ function register(ctx) {
     const { library, downloads, sentinel, quality, probeMany } = services;
     const fetchImpl = services.fetch || fetch;
     const outcomes = new Map(); // videoId -> { state: 'searching'|'failed', error, at }: this server's own searches
+    // videoId -> the download record this plugin queued for it. Records are keyed by torrent: when episodes share one
+    // (a season pack), the record carries only the last episode's id, so the others are found through this table.
+    ctx.db.migrate([
+        `CREATE TABLE offline_grabs (
+            video_id TEXT PRIMARY KEY,
+            record_id TEXT NOT NULL,
+            at INTEGER NOT NULL
+        )`,
+    ]);
+    const raw = ctx.db.raw;
+    raw.prepare('DELETE FROM offline_grabs WHERE at < ?').run(Date.now() - GRAB_KEEP_MS);
+    const grabs = {
+        get: (videoId) => { const r = raw.prepare('SELECT record_id FROM offline_grabs WHERE video_id = ?').get(videoId); return r ? r.record_id : null; },
+        set: (videoId, recordId) => raw.prepare(`INSERT INTO offline_grabs (video_id, record_id, at) VALUES (?, ?, ?)
+            ON CONFLICT(video_id) DO UPDATE SET record_id = excluded.record_id, at = excluded.at`).run(videoId, recordId, Date.now()),
+    };
     const subCache = new Map(); // `${fileId}|${langs}` -> { at, list }
     let chain = Promise.resolve(); // searches run one at a time, across requests (the stream addon and probes are shared)
 
@@ -76,19 +93,26 @@ function register(ctx) {
         return readCapped(res, max);
     }
 
-    /** The newest download record for a video (deleting and fetching again leaves the older record behind). */
+    /** The download record for a video: the newest one with its id (deleting and fetching again leaves the older record
+     *  behind), else the one this plugin queued it into. 'missing' (gone from Transmission and from disk) counts as none. */
     function recordFor(videoId) {
         let best = null;
         for (const r of Object.values(downloads.downloads || {})) {
-            if (r && r.mediaId === videoId && (!best || String(r.addedAt || '') > String(best.addedAt || ''))) best = r;
+            if (r && r.mediaId === videoId && r.status !== 'missing' && (!best || String(r.addedAt || '') > String(best.addedAt || ''))) best = r;
         }
-        return best;
+        if (best) return best;
+        const id = grabs.get(videoId);
+        const viaGrab = id && downloads.downloads ? downloads.downloads[id] : null;
+        return viaGrab && viaGrab.status !== 'missing' ? viaGrab : null;
     }
 
     function stateOf(v) {
         const rec = recordFor(v.id);
-        // in the library: through the download's own file first (its name may match another title, or none), then by id
-        const found = (rec && rec.status === 'completed' && rec.filePath && library.fileByPath(rec.filePath)) || library.findVideo(v.imdbId, v.season, v.episode);
+        // in the library: through the download's own file first (its name may match another title, or none), then by id.
+        // A finished record names the torrent's largest video: in a season pack that may be another episode.
+        const own = rec && rec.status === 'completed' && rec.filePath ? library.fileByPath(rec.filePath) : null;
+        const fits = own && (v.season === null || (own.file.season === v.season && own.file.episode === v.episode));
+        const found = (fits && own) || library.findVideo(v.imdbId, v.season, v.episode);
         if (found) return { state: 'library', entry: entryOf(found.item, found.file) };
         if (rec && rec.status !== 'completed') {
             return { state: 'server', status: rec.status || 'downloading', progress: Number(rec.progress) || 0, size: rec.totalSize || null };
@@ -111,7 +135,7 @@ function register(ctx) {
             const profile = quality.resolve(profileId);
             if (!profile) return fail('Quality profiles are not set up on the server');
             const { r } = await sdk.chooseRelease({ profile, streams, type, probeMany });
-            await sdk.queueRelease({
+            const record = await sdk.queueRelease({
                 picked: r.picked,
                 meta: {
                     type, imdbId: v.imdbId, mediaId: v.id, season: v.season, episode: v.episode, poster: meta.poster, year: meta.year,
@@ -120,6 +144,7 @@ function register(ctx) {
                 },
                 profile, downloadsManager: downloads, db: ctx.db, login, action: 'offline.grab',
             });
+            if (record && record.id) grabs.set(v.id, record.id);
             outcomes.delete(v.id);
         } catch (e) {
             const body = e && e.body;
