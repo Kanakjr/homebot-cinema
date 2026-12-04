@@ -13,7 +13,8 @@
     backdrop-filter: blur(16px);
     color: #fff;
 
-    .row { display: flex; align-items: center; gap: 0.9rem; }
+    // the side column is narrow: the buttons go under the headline rather than squeezing it
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.9rem; }
 
     .icon {
         flex: none;
@@ -28,13 +29,14 @@
     }
     .row.on .icon { background: #fff; color: #000; }
 
+    // the headline keeps one line: when the buttons don't fit beside it they move to the next line
     .text { flex: 1 1 auto; min-width: 0; }
-    .headline { font-size: 0.95rem; font-weight: 800; }
+    .headline { font-size: 0.95rem; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .sub { margin-top: 0.15rem; font-size: 0.8rem; color: rgba(255, 255, 255, 0.55); }
     .track { margin-top: 0.5rem; height: 0.25rem; border-radius: 1rem; background: rgba(255, 255, 255, 0.15); overflow: hidden; }
     .fill { height: 100%; background: #fff; transition: width 0.4s; }
 
-    .actions { flex: none; display: flex; align-items: center; gap: 0.45rem; }
+    .actions { flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.45rem; margin-left: auto; }
     .btn, .btn-white {
         display: inline-flex;
         align-items: center;
@@ -46,6 +48,7 @@
         font: inherit;
         font-size: 0.82rem;
         font-weight: 800;
+        white-space: nowrap;
         text-decoration: none;
         cursor: pointer;
         &:hover { background: rgba(255, 255, 255, 0.16); }
@@ -73,7 +76,9 @@
     .hint { font-style: normal; color: rgba(255, 255, 255, 0.45); }
 
     .profile-select {
-        max-width: 11rem;
+        flex: 1 1 auto;
+        min-width: 0;
+        max-width: 100%;
         padding: 0.45rem 0.7rem;
         border: 1px solid rgba(255, 255, 255, 0.14);
         border-radius: 2rem;
@@ -143,7 +148,7 @@
         &[aria-expanded='true'] .chev { transform: rotate(180deg); }
     }
     .save-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.7rem; padding-top: 0.7rem; border-top: 1px solid rgba(255, 255, 255, 0.08); }
-    .save-label { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; font-weight: 700; color: rgba(255, 255, 255, 0.6); }
+    .save-label { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.8rem; font-weight: 700; color: rgba(255, 255, 255, 0.6); }
     &.collapsed {
         gap: 0;
         padding: 0.5rem 0.75rem;

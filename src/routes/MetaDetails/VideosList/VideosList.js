@@ -7,6 +7,7 @@ const { t } = require('i18next');
 const { useCore } = require('stremio/core');
 const { useProfile } = require('stremio/common');
 const { Image, SearchBar, Toggle, Video } = require('stremio/components');
+const { PluginSlot } = require('stremio/plugins');
 const SeasonsBar = require('./SeasonsBar');
 const { default: EpisodePicker } = require('../EpisodePicker');
 const styles = require('./styles');
@@ -17,6 +18,8 @@ const VideosList = ({ className, metaItem, libraryItem, season, seasonOnSelect, 
     const showNotificationsToggle = React.useMemo(() => {
         return metaItem?.content?.content?.inLibrary && metaItem?.content?.content?.videos?.length;
     }, [metaItem]);
+    // HomeBot: the title, for plugin buttons on each episode (slots videoRowActions, videoMenuItems)
+    const meta = metaItem && metaItem.content && metaItem.content.type === 'Ready' ? metaItem.content.content : null;
     const videos = React.useMemo(() => {
         return metaItem && metaItem.content.type === 'Ready' ?
             metaItem.content.content.videos
@@ -242,6 +245,8 @@ const VideosList = ({ className, metaItem, libraryItem, season, seasonOnSelect, 
                                                     onSelect={saveScrollPosition}
                                                     onMarkVideoAsWatched={onMarkVideoAsWatched}
                                                     onMarkSeasonAsWatched={onMarkSeasonAsWatched}
+                                                    rowActions={<PluginSlot name={'videoRowActions'} meta={meta} video={video} />}
+                                                    menuItems={(closeMenu, Option) => <PluginSlot name={'videoMenuItems'} meta={meta} video={video} closeMenu={closeMenu} Option={Option} />}
                                                 />
                                             );
                                         })

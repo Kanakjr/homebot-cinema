@@ -10,4 +10,6 @@ module.exports = {
     serverFileActions: [{ id: 'offline-file', Component: React.lazy(() => import('./FileButton')) }],
     navButtons: [{ id: 'offline-nav', order: 12, Component: React.lazy(() => import('./NavButton')) }],
     metaDownloadActions: [{ id: 'offline-meta', Component: React.lazy(() => import('./MetaButton')) }],
+    videoRowActions: [{ id: 'offline-episode', Component: React.lazy(() => import('./EpisodeButton')) }],
+    videoMenuItems: [{ id: 'offline-episode-menu', Component: React.lazy(() => import('./EpisodeMenuItems')) }],
 };

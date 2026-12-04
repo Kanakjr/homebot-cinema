@@ -76,4 +76,7 @@ const toRawStream = (s) => ({
     behaviorHints: s.behaviorHints ? { videoSize: s.behaviorHints.videoSize } : undefined
 });
 
-module.exports = { useQualityProfiles, flattenStreams, toRawStream, load, select };
+/** The profile id picked in the download bar (remembered on this device), or null for the server's default. */
+const selectedProfileId = () => readSelected();
+
+module.exports = { useQualityProfiles, flattenStreams, toRawStream, load, select, selectedProfileId };

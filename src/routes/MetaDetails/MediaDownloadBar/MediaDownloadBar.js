@@ -1,5 +1,6 @@
 // Copyright (C) 2017-2026 HomeBot Cinema
 // Slim "On your server" strip above the streams: what is already on disk, play it, or save the best stream.
+// Plugins add their own buttons (slot metaDownloadActions: "Download to Mac"); this bar's own options sit behind "Server ▾".
 
 const React = require('react');
 const PropTypes = require('prop-types');
@@ -22,7 +23,7 @@ const DriveIcon = () => (
     </svg>
 );
 
-const OPEN_KEY = 'homebot_download_bar_open';
+const OPEN_KEY = 'homebot_server_options_open';
 const readOpen = () => {
     try {
         return window.localStorage.getItem(OPEN_KEY) === '1';
@@ -225,7 +226,8 @@ const MediaDownloadBar = ({ meta, video, streams = [] }) => {
 
     const downloading = status.status === 'downloading';
     const onServer = !!localFile || status.downloaded || (lib && !video);
-    const canSave = !downloading && !localFile && !status.downloaded && libChecked;
+    // a show's page with no episode open has nothing to save yet (Save takes one movie or one episode)
+    const canSave = !downloading && !localFile && !status.downloaded && libChecked && !(meta && meta.type === 'series' && !video);
     const hasOptions = canSave || !!(admin && meta && meta.type === 'series');
     const expanded = open && hasOptions;
     const toggleOpen = () => setOpen((v) => {
@@ -264,8 +266,9 @@ const MediaDownloadBar = ({ meta, video, streams = [] }) => {
                     {lib && (expanded || !hasOptions) ? <a className={styles['btn']} href={`#/server/${lib.id}`}>{t('HOMEBOT_OPEN', 'Open')}</a> : null}
                     <PluginSlot name={'metaDownloadActions'} meta={meta} video={video} qualityProfileId={selected ? selected.id : undefined} className={styles['btn']} />
                     {hasOptions ?
-                        <button type="button" className={styles['toggle']} aria-expanded={expanded} onClick={toggleOpen} title={expanded ? 'Hide download options' : 'Show download options'}>
-                            {canSave ? 'Download' : 'Options'}<Chevron className={styles['chev']} />
+                        <button type="button" className={styles['toggle']} aria-expanded={expanded} onClick={toggleOpen}
+                            title={canSave ? 'Save the best release to your server, or set up auto-download' : 'Auto-download episodes to your server'}>
+                            {'Server'}<Chevron className={styles['chev']} />
                         </button>
                         : null}
                 </div>

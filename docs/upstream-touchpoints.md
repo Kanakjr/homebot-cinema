@@ -118,16 +118,16 @@ upstream `development` (43 commits ahead of beta.42) is described in docs/upstre
 | `src/components/MetaPreview/styles.less` | 143 | Phase 2: .logo-pending hides logo out of sight while text title shows (image still loads). |
 | `src/components/ModalDialog/styles.less` | 4 | Phase 2: accent-foreground text on accent-fill action buttons. |
 | `src/components/Chips/Chip/Chip.less` | 2 | Phase 2: active chip uses --accent-foreground-color for legible text on any accent. |
-| `src/components/Video/styles.less` | 48 | Phase 2: air-date opacity raised from 0.44 to 0.65 (small text needs 4.5:1); upcoming flag text uses --accent-foreground-color. |
+| `src/components/Video/styles.less` | 61 | Phase 2: air-date opacity raised from 0.44 to 0.65 (small text needs 4.5:1); upcoming flag text uses --accent-foreground-color; `.row-actions` for the plugin buttons on a row. |
 | `src/routes/Calendar/Table/Cell/Cell.less` | 9 | Phase 2: today dot text uses --accent-foreground-color on --secondary-accent-color background. |
 | `src/routes/Settings/Menu/Menu.less` | 51 | Phase 2: version-info opacity 0.3→0.6 (was 2.3:1, now passes 4.5:1). |
 | `src/routes/Settings/Player/Player.tsx` | 22 | Phase 3: hide external player when shell is active, hide duplicate Nvidia GPU toggle on macOS, sublabel explaining background playback restriction. |
 | `src/routes/Settings/components/Option/Option.tsx` | 7 | Phase 3: support optional sublabel and title tooltip for setting options. |
 
 <!-- Phase 4: Play-first title pages and 1-click playback -->
-| `src/components/Video/Video.js` | 22 | Phase 4: renders Next up badge on current unwatched/in-progress episode and displays episode runtime tag. |
+| `src/components/Video/Video.js` | 51 | Phase 4: renders Next up badge on current unwatched/in-progress episode and displays episode runtime tag; `rowActions` (an element shown on the row, its clicks kept from opening the episode) and `menuItems(closeMenu, Option)` (rows added to the right-click menu) for plugin slots. |
 | `src/routes/Board/styles.less` | 52 | Landscape card aspect ratio & Customize rows button; offset bottom streaming-server warning past sidebar rail. |
-| `src/routes/MetaDetails/VideosList/VideosList.js` | 67 | Phase 4: episode watch progress tracking, runtime pass-through, next-up episode detection. |
+| `src/routes/MetaDetails/VideosList/VideosList.js` | 72 | Phase 4: episode watch progress tracking, runtime pass-through, next-up episode detection; slots `videoRowActions` and `videoMenuItems` on each episode (download for offline). |
 | `src/common/useTranslate.js` | 4 | Phase 7: catalog rows read "Popular · Movies" instead of "Popular - Movie" (English movie/series only). |
 | `src/components/NavBar/VerticalNavBar/styles.less` | 39 | Settings and Admin pinned to bottom of desktop rail; icons-only rail in short windows; keep all mobile bottom-bar tabs aligned and visible. |
 | `src/routes/Calendar/Calendar.less` | 45 | Phase 6: compact page header; Phase 7: Month/Agenda switch. |

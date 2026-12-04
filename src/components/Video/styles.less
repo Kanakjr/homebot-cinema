@@ -212,6 +212,19 @@
         }
     }
 
+    // HomeBot: plugin buttons on the row (slot videoRowActions), e.g. download for offline
+    .row-actions {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin: 0 0.5rem 0 0.75rem;
+
+        &:empty {
+            display: none;
+        }
+    }
+
     .play-button-container {
         flex: none;
         display: flex;

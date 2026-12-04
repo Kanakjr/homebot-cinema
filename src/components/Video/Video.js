@@ -43,7 +43,23 @@ VideoLabel.propTypes = {
     shouldScroll: PropTypes.bool,
 };
 
-const Video = ({ className, id, title, thumbnail, season, episode, released, upcoming, watched, progress, scheduled, seasonWatched, selected, deepLinks, isEpg, isNow, startTime, endTime, onSelect, onMarkVideoAsWatched, onMarkSeasonAsWatched, nextUp, runtime, ...props }) => {
+// HomeBot: a row of plugin buttons (slot videoRowActions) keeps its clicks and keys from opening the episode
+const stopRowEvent = (event) => {
+    event.stopPropagation();
+};
+const stopRowMouseUp = (event) => {
+    if (event.nativeEvent.button !== 2 && !event.nativeEvent.ctrlKey) event.stopPropagation();
+};
+
+// HomeBot: one more context menu row (for plugins, slot videoMenuItems)
+const MenuOption = ({ label, title, onClick }) => (
+    <Button className={styles['context-menu-option-container']} title={title || label} onClick={onClick}>
+        <div className={styles['context-menu-option-label']}>{label}</div>
+    </Button>
+);
+MenuOption.propTypes = { label: PropTypes.string, title: PropTypes.string, onClick: PropTypes.func };
+
+const Video = ({ className, id, title, thumbnail, season, episode, released, upcoming, watched, progress, scheduled, seasonWatched, selected, deepLinks, isEpg, isNow, startTime, endTime, onSelect, onMarkVideoAsWatched, onMarkSeasonAsWatched, nextUp, runtime, rowActions, menuItems, ...props }) => {
     const routeFocused = useRouteFocused();
     const profile = useProfile();
     const navigate = useNavigate();
@@ -228,6 +244,14 @@ const Video = ({ className, id, title, thumbnail, season, episode, released, upc
                     </div>
                 </div>
                 {
+                    rowActions ?
+                        <div className={styles['row-actions']} onClick={stopRowEvent} onKeyDown={stopRowEvent} onMouseUp={stopRowMouseUp}>
+                            {rowActions}
+                        </div>
+                        :
+                        null
+                }
+                {
                     deepLinks && typeof deepLinks.player === 'string' ?
                         <Button
                             className={styles['play-button-container']}
@@ -243,7 +267,7 @@ const Video = ({ className, id, title, thumbnail, season, episode, released, upc
                 {children}
             </VideoLabel>
         );
-    }, [deepLinks, playButtonOnClick, playButtonOnKeyDown, selected, menuOpen, endTime, isEpg, isNow, profile.settings.hideSpoilers, profile.settings.interfaceLanguage, season, startTime, t, runtime, nextUp, progress]);
+    }, [deepLinks, playButtonOnClick, playButtonOnKeyDown, selected, menuOpen, endTime, isEpg, isNow, profile.settings.hideSpoilers, profile.settings.interfaceLanguage, season, startTime, t, runtime, nextUp, progress, rowActions]);
     const renderMenu = React.useMemo(() => function renderMenu() {
         return (
             <div className={styles['context-menu-content']} onPointerDown={popupMenuOnPointerDown} onContextMenu={popupMenuOnContextMenu} onClick={popupMenuOnClick} onKeyDown={popupMenuOnKeyDown}>
@@ -256,9 +280,10 @@ const Video = ({ className, id, title, thumbnail, season, episode, released, upc
                 <Button className={styles['context-menu-option-container']} title={seasonWatched ? t('CTX_UNMARK_REST') : t('CTX_MARK_REST')} onClick={toggleWatchedSeasonOnClick}>
                     <div className={styles['context-menu-option-label']}>{seasonWatched ? t('CTX_UNMARK_REST') : t('CTX_MARK_REST')}</div>
                 </Button>
+                {typeof menuItems === 'function' ? menuItems(closeMenu, MenuOption) : null}
             </div>
         );
-    }, [watched, seasonWatched, toggleWatchedOnClick]);
+    }, [watched, seasonWatched, toggleWatchedOnClick, menuItems]);
     React.useEffect(() => {
         if (!routeFocused) {
             closeMenu();
@@ -328,6 +353,8 @@ Video.propTypes = {
     onMarkSeasonAsWatched: PropTypes.func,
     nextUp: PropTypes.bool,
     runtime: PropTypes.string,
+    rowActions: PropTypes.node,
+    menuItems: PropTypes.func,
 };
 
 module.exports = Video;

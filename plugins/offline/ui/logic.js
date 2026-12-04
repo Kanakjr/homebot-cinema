@@ -255,6 +255,36 @@ function entriesFromFetch(meta, videos, answer, prefs) {
     });
 }
 
+// ---- each episode in a show's list (slots videoRowActions, videoMenuItems) ------------------------------------------
+
+/** The episode a row of the list shows, as { id, season, episode }; null when it can't be downloaded (not a show with an
+ *  IMDb id, a special, or not aired yet). */
+function episodeOf(meta, video, now = Date.now()) {
+    if (!meta || meta.type !== 'series' || !/^tt\d+$/.test(meta.id || '') || !video) return null;
+    const ep = video.number ?? video.episode;
+    if (!Number.isInteger(video.season) || video.season < 1 || !Number.isInteger(ep)) return null;
+    const t = releasedAt(video);
+    if (Number.isFinite(t) && t > now) return null;
+    return { id: `${meta.id}:${video.season}:${ep}`, season: video.season, episode: ep };
+}
+
+/** What one episode's button and menu show, from its download state. kind: none | waiting | active | done | stopped;
+ *  click: what a click on the button does (get: ask for it, open: show the downloads). */
+function episodeView(st, w = MAC) {
+    if (!st) return { kind: 'none', click: 'get', title: `Download ${w.to} to watch without a connection`, menu: `Download ${w.to}` };
+    if (st.state === 'done') return { kind: 'done', click: 'open', title: `${w.titleDone} · click to see your downloads`, menu: `${w.onHere} ✓ · Show downloads` };
+    if (st.state === 'waiting') {
+        const note = (st.note || 'Waiting for the server').replace(/[.…\s]+$/, '');
+        return { kind: 'waiting', click: 'open', title: `${note}, then it downloads ${w.to} by itself`, menu: `${note} · Show downloads`, cancel: true };
+    }
+    if (st.state === 'downloading' || st.state === 'queued') {
+        const p = percent(st);
+        const note = st.note && !st.bytes ? st.note : `Downloading ${w.to} · ${p}%`;
+        return { kind: 'active', click: 'open', progress: st.size ? Math.min(1, st.bytes / st.size) : 0, title: note, menu: `${note} · Show downloads`, cancel: true };
+    }
+    return { kind: 'stopped', click: 'get', title: `${st.error || 'Stopped'} · click to try again`, menu: 'Retry download', cancel: true };
+}
+
 /** What the page says after asking. */
 function fetchNote(entries, w = MAC) {
     const now = entries.filter((e) => !e.server).length;
@@ -267,5 +297,5 @@ function fetchNote(entries, w = MAC) {
 module.exports = {
     MAC, BROWSER, wordsFor, desktopOffline, entryFor, titleEntries, idOf, fileLabel, fileTitle, summarize, titleLabel, toRequest, activeCount,
     desktopOfflineV2, subtitlePrefs, byVideo, airedEpisodes, metaChoices, videoSummary, choiceStatus, videoLabel, videosToRequest,
-    fetchBody, entriesFromFetch, fetchNote, MAX_VIDEOS,
+    fetchBody, entriesFromFetch, fetchNote, MAX_VIDEOS, episodeOf, episodeView,
 };
