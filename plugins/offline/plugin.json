@@ -1,9 +1,8 @@
 {
     "id": "offline",
     "name": "Download to Mac",
-    "description": "In the Mac app: download movies and episodes from the server library to watch without a connection (hotel Wi-Fi, planes). Shows nothing in browsers or older app builds.",
-    "version": "0.1.0",
+    "description": "In the Mac app: download movies and episodes to watch without a connection (hotel Wi-Fi, planes), from the server library or from any title page (the server fetches it first, the way Sentinel does), with subtitles in the profile's language. Shows nothing in browsers or older app builds.",
+    "version": "0.2.0",
     "defaultEnabled": true,
-    "server": null,
     "env": []
 }

@@ -53,13 +53,16 @@
     }
     window.cinemaDesktop = window.cinemaDesktop || {};
     window.cinemaDesktop.offline = {
-        version: 1,
-        // items: [{ fileId, size, title, name, type, season, episode, year, imdbId, libraryId, poster, resolution, codec }]
+        // 2: waiting entries ({ server: true, videoId, ... }: the server gets the title first) and subtitles (subLangs, subPick)
+        version: 2,
+        // items: library files [{ fileId, size, title, name, type, season, episode, year, imdbId, libraryId, poster, resolution,
+        // codec, videoId, subLangs, subPick }] or titles the server is getting [{ server: true, videoId, title, type, year,
+        // poster, size, subLangs, subPick }]
         add: function (items) { offlineCall('offline-add', { items: items }); },
         cancel: function (id) { offlineCall('offline-cancel', { id: id }); },
         open: function () { offlineCall('offline-open'); },
         sync: function () { offlineCall('offline-sync'); },
-        // cb({ items: [{ id, state, bytes, size, error }] }) on every change; returns the unsubscribe function
+        // cb({ items: [{ id, state, bytes, size, error, fileId, videoId, note }] }) on every change; returns the unsubscribe function
         subscribe: function (cb) {
             offlineListeners.push(cb);
             if (offlineLast) { try { cb(offlineLast); } catch (e) { console.error('[offline]', e); } }

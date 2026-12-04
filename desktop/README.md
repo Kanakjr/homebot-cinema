@@ -16,8 +16,20 @@ local addresses; everything else must be `https`.
 
 ## On this Mac (downloads to watch offline)
 For travel: download titles while you have a connection, watch them later without one.
-- On a title in **On server**, **⬇ Download to Mac** (a movie, or the season shown) or **Download** on one file row.
-  The top bar's download icon (or **Go → On This Mac**, ⌘8) opens the downloads page; it shows progress, pause and cancel.
+- On any title page, **⬇ Download to Mac** in the "On your server" bar: the movie, the episode open, or a season's aired
+  episodes. On a title in **On server**, also **⬇ Download to Mac** (a movie, or the season shown) or **Download** on one
+  file row. The top bar's download icon (or **Go → On This Mac**, ⌘8) opens the downloads page; it shows progress, pause
+  and cancel.
+- A title the server does not have yet is fetched there first, the way Sentinel does it (stream addon, the quality profile
+  picked in the bar, a release with live peers, Transmission; plugin `offline`, `POST /api/offline/fetch`). The Mac lists
+  it as waiting ("On the server · 42%"), asks the server every minute (`/api/offline/videos`) while the app is open, and
+  downloads it once it is in the library. The office Mac never torrents. Removing a waiting title only forgets it on the
+  Mac; the server keeps it. If the server stops knowing about it for 10 minutes, it fails with "download it again".
+- Subtitles: each download saves the profile's subtitle language and English beside the video (`<name>.eng.srt`): first the
+  files that came with the release, otherwise the household's subtitle addons, asked with the file's hash so the timing
+  fits. The offline player turns the profile's language on (or keeps subtitles off, as the profile does) and lists them as
+  "English · Saved". A subtitle that cannot be fetched never stops the video; it is tried again when the library is next
+  opened.
 - Downloads run in the app, not the page: they keep going while you browse, survive dropped Wi-Fi (retry with backoff, then
   resume from where they stopped with an HTTP `Range` request), and continue after the app is restarted. The Mac does not
   sleep while one runs (`caffeinate -i`). Two run at a time. 1 GB of disk is always left free.
@@ -27,10 +39,10 @@ For travel: download titles while you have a connection, watch them later withou
   other players open them too. The list, watch positions and posters are in the app's data folder (`offline/library.json`).
 - A hotel Wi-Fi login page or an expired Cloudflare sign-in is never saved as video: any redirect, 401/403 or HTML answer
   stops the download with "sign-in needed". Sign in (to the Wi-Fi, then to Cinema) and open the library: it continues.
-- Only files already in the server library can be downloaded (grab a title to the server first). Watch progress made
-  offline stays on the Mac; addon subtitles are not downloaded (embedded ones play). The Locked folder is never offered.
+- Waiting titles move on only while the app runs (and is signed in). Watch progress made offline stays on the Mac. The
+  Locked folder is never offered. App 0.2.0 shows only the library buttons; an older server keeps waiting titles waiting.
 - The buttons come from the `offline` plugin (web UI) and appear only in a Mac app with this feature; the page sends file ids
-  only (`offline-add`/`offline-sync`/`offline-cancel`/`offline-open` over the shell bridge), never URLs or paths.
+  and video ids only (`offline-add`/`offline-sync`/`offline-cancel`/`offline-open` over the shell bridge), never URLs or paths.
 
 ## How it works
 - `src-tauri/src/main.rs`: window, menu, first-run flow. `server.rs`: the chosen server (`server.json` in the app's config

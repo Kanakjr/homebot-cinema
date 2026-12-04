@@ -334,18 +334,19 @@ const profileApi = require('./server/profile_routes').registerProfileRoutes(app,
 if (profileApi.adminProfileGate) auth.setAdminProfileGate(profileApi.adminProfileGate);
 
 // 2. Universal Addons endpoint (controlled from backend)
-app.get('/api/addons', (_req, res) => {
+// The household's addons (data/addons.json, operator data); plugins read them through ctx.services.addons().
+function readAddons() {
     const addonsFile = path.join(data_path, 'addons.json');
     if (fs.existsSync(addonsFile)) {
         try {
-            const data = fs.readFileSync(addonsFile, 'utf8');
-            return res.json(JSON.parse(data));
+            return JSON.parse(fs.readFileSync(addonsFile, 'utf8'));
         } catch (e) {
             console.error('Error reading addons.json:', e);
         }
     }
-    res.json([]);
-});
+    return [];
+}
+app.get('/api/addons', (_req, res) => res.json(readAddons()));
 
 // Initialize Downloads Manager and Sentinel Daemon
 const DownloadsManager = require('./server/downloads_manager');
@@ -456,7 +457,7 @@ const plugins = loadPlugins({
         events: eventHub,
         services: {
             library, downloads: downloadsManager, sentinel: sentinelDaemon, quality: qualityStore, probeMany: swarmProbe.probeMany,
-            tmdb, region: tmdb.region, streamLinks,
+            tmdb, region: tmdb.region, streamLinks, addons: readAddons,
         },
         dataPath: data_path,
         settings: pluginSettings,

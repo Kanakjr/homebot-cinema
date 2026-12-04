@@ -21,7 +21,7 @@
 
 const registry = require('./registry');
 
-const SLOTS = ['routes', 'appOverlays', 'navButtons', 'discoverActions', 'playerOverlays', 'playerControls', 'playerMenuItems', 'subtitleSources', 'settingsSections', 'adminTabs', 'metaDetailsSections', 'accents', 'serverLibraryTiles', 'serverTitleActions', 'serverFileActions'];
+const SLOTS = ['routes', 'appOverlays', 'navButtons', 'discoverActions', 'playerOverlays', 'playerControls', 'playerMenuItems', 'subtitleSources', 'settingsSections', 'adminTabs', 'metaDetailsSections', 'accents', 'serverLibraryTiles', 'serverTitleActions', 'serverFileActions', 'metaDownloadActions'];
 
 let active = new Set();
 let loaded = false;

@@ -8,4 +8,5 @@ module.exports = {
     serverTitleActions: [{ id: 'offline-title', Component: React.lazy(() => import('./TitleButton')) }],
     serverFileActions: [{ id: 'offline-file', Component: React.lazy(() => import('./FileButton')) }],
     navButtons: [{ id: 'offline-nav', order: 12, Component: React.lazy(() => import('./NavButton')) }],
+    metaDownloadActions: [{ id: 'offline-meta', Component: React.lazy(() => import('./MetaButton')) }],
 };

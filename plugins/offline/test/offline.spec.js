@@ -83,3 +83,86 @@ describe('requests and counts', () => {
         expect(logic.activeCount({ a: { state: 'downloading' }, b: { state: 'queued' }, c: { state: 'done' }, d: { state: 'paused' } })).toBe(2);
     });
 });
+
+describe('any title page (the server gets it first)', () => {
+    const NOW = Date.parse('2026-12-04T12:00:00Z');
+    const dark = {
+        id: 'tt5753856', type: 'series', name: 'Dark', releaseInfo: '2017–2020', poster: 'https://img.example/dark.jpg',
+        videos: [
+            { id: 'tt5753856:1:2', season: 1, number: 2, released: '2017-12-01T00:00:00Z' },
+            { id: 'tt5753856:1:1', season: 1, number: 1, released: '2017-12-01T00:00:00Z' },
+            { id: 'tt5753856:1:1', season: 1, number: 1, released: '2017-12-01T00:00:00Z' },
+            { id: 'tt5753856:2:1', season: 2, episode: 1, released: new Date('2019-06-21T00:00:00Z') },
+            { id: 'tt5753856:2:2', season: 2, number: 2, released: '2027-01-01T00:00:00Z' },
+            { id: 'tt5753856:0:1', season: 0, number: 1 },
+        ],
+    };
+    const inception = { id: 'tt1375666', type: 'movie', name: 'Inception', year: 2010, poster: 'https://img.example/i.jpg' };
+
+    it('needs app 0.3.0 (version 2 of its API)', () => {
+        expect(logic.desktopOfflineV2({ cinemaDesktop: { offline: { version: 1, add: () => null } } })).toBe(null);
+        const api = { version: 2, add: () => null };
+        expect(logic.desktopOfflineV2({ cinemaDesktop: { offline: api } })).toBe(api);
+    });
+
+    it('saves the profile’s subtitle language and English, and turns that language on', () => {
+        expect(logic.subtitlePrefs('hin')).toEqual({ subLangs: ['hin', 'eng'], subPick: 'hin' });
+        expect(logic.subtitlePrefs('eng')).toEqual({ subLangs: ['eng'], subPick: 'eng' });
+        expect(logic.subtitlePrefs(null)).toEqual({ subLangs: ['eng'], subPick: 'off' });
+        expect(logic.subtitlePrefs('x,y')).toEqual({ subLangs: ['eng'], subPick: 'off' });
+    });
+
+    it('offers the movie; the open episode and its season; or every season', () => {
+        expect(logic.metaChoices(inception, null, NOW)).toEqual([{ key: 'movie', label: 'This movie', videos: [{ id: 'tt1375666', season: null, episode: null }] }]);
+        const ep = logic.metaChoices(dark, { id: 'tt5753856:1:2', season: 1, number: 2 }, NOW);
+        expect(ep.map((c) => c.label)).toEqual(['This episode · S01E02', 'Season 1 · 2 episodes']);
+        expect(ep[1].videos.map((v) => v.id)).toEqual(['tt5753856:1:1', 'tt5753856:1:2']);
+        // no episode open: each season with aired episodes (not specials, not ones still to air)
+        const all = logic.metaChoices(dark, null, NOW);
+        expect(all.map((c) => c.label)).toEqual(['Season 1 · 2 episodes', 'Season 2 · 1 episode']);
+        expect(logic.metaChoices({ id: 'kitsu:1', type: 'series' }, null, NOW)).toEqual([]);
+        expect(logic.metaChoices({ id: 'tt1', type: 'channel' }, null, NOW)).toEqual([]);
+    });
+
+    it('knows where each video is, by video id', () => {
+        const states = {
+            lf_21: { id: 'lf_21', state: 'done', videoId: 'tt5753856:1:1' },
+            wv_tt5753856_1_2: { id: 'wv_tt5753856_1_2', state: 'waiting', videoId: 'tt5753856:1:2', note: 'On the server · 42%' },
+            lf_9: { id: 'lf_9', state: 'downloading', bytes: 1, size: 4 },
+        };
+        const byVid = logic.byVideo(states);
+        expect(Object.keys(byVid).sort()).toEqual(['tt5753856:1:1', 'tt5753856:1:2']);
+        const season = logic.metaChoices(dark, null, NOW)[0].videos;
+        expect(logic.choiceStatus(logic.videoSummary(season, byVid))).toBe('1 on this Mac · 1 waiting for the server');
+        const one = logic.videoSummary([season[1]], byVid);
+        expect(logic.choiceStatus(one)).toBe('On the server · 42%');
+        expect(logic.videoLabel(one)).toBe('Server first…');
+        expect(logic.videoLabel(logic.videoSummary([season[0]], byVid))).toBe('On Mac ✓');
+        expect(logic.videoLabel(logic.videoSummary([{ id: 'tt9' }], byVid))).toBe('⬇ Download to Mac');
+        expect(logic.videoLabel(logic.videoSummary([{ id: 'x' }], { x: { state: 'failed' } }))).toBe('Retry download');
+        // asks only for what is not here or on its way (stopped ones again)
+        expect(logic.videosToRequest([...season, { id: 'tt5753856:2:1' }], byVid).map((v) => v.id)).toEqual(['tt5753856:2:1']);
+        expect(logic.videosToRequest([{ id: 'x' }], { x: { state: 'failed' } })).toHaveLength(1);
+    });
+
+    it('asks the server, then hands the app a download or a waiting entry for each video', () => {
+        const vids = logic.metaChoices(dark, null, NOW)[0].videos;
+        expect(logic.fetchBody(dark, vids, 3)).toEqual({ type: 'series', imdbId: 'tt5753856', title: 'Dark', poster: 'https://img.example/dark.jpg', year: 2017,
+            episodes: [[1, 1], [1, 2]], profileId: 3 });
+        expect(logic.fetchBody(inception, [{ id: 'tt1375666' }])).toEqual({ type: 'movie', imdbId: 'tt1375666', title: 'Inception', poster: 'https://img.example/i.jpg', year: 2010 });
+        const answer = { videos: {
+            'tt5753856:1:1': { state: 'library', entry: { fileId: 21, size: 1e9, name: 'Dark.S01E01.mkv', title: 'Dark', type: 'series', season: 1, episode: 1 } },
+            'tt5753856:1:2': { state: 'server', status: 'downloading', progress: 0.4, size: 7e8 },
+        } };
+        const prefs = logic.subtitlePrefs('hin');
+        const entries = logic.entriesFromFetch(dark, vids, answer, prefs);
+        expect(entries[0]).toEqual({ fileId: 21, size: 1e9, name: 'Dark.S01E01.mkv', title: 'Dark', type: 'series', season: 1, episode: 1,
+            videoId: 'tt5753856:1:1', subLangs: ['hin', 'eng'], subPick: 'hin' });
+        expect(entries[1]).toEqual({ server: true, videoId: 'tt5753856:1:2', title: 'Dark', type: 'series', year: 2017, poster: 'https://img.example/dark.jpg',
+            size: 7e8, subLangs: ['hin', 'eng'], subPick: 'hin' });
+        expect(JSON.stringify(entries)).not.toMatch(/api\/downloads|stream/);
+        expect(logic.fetchNote(entries)).toBe('1 downloading now. The server gets it first, then it downloads to this Mac by itself (keep the app open).');
+        expect(logic.fetchNote([entries[0]])).toBe('Downloading to this Mac');
+        expect(logic.fetchNote([entries[1], entries[1]])).toBe('The server gets 2 first, then they download to this Mac by themselves (keep the app open).');
+    });
+});

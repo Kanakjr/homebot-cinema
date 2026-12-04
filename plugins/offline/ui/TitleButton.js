@@ -7,16 +7,18 @@ const PropTypes = require('prop-types');
 const { formatBytes } = require('stremio/common/serverApi');
 const { desktopOffline, titleEntries, summarize, titleLabel, toRequest } = require('./logic');
 const { useOfflineState } = require('./useOfflineState');
+const { useSubtitlePrefs } = require('./useSubtitlePrefs');
 
 const TitleButton = ({ item, season, className }) => {
     const states = useOfflineState();
+    const prefs = useSubtitlePrefs();
     const api = desktopOffline();
     const entries = React.useMemo(() => titleEntries(item, season), [item, season]);
     if (!api || !entries.length) return null;
     const sum = summarize(entries, states);
     const onClick = () => {
         const wanted = toRequest(entries, states);
-        if (wanted.length) api.add(wanted); else api.open();
+        if (wanted.length) api.add(wanted.map((e) => ({ ...e, ...prefs }))); else api.open();
     };
     const tip = sum.done === sum.total ? 'Open your downloads on this Mac' : 'Downloads keep going in the background and resume after a dropped connection';
     return (
