@@ -1,14 +1,15 @@
 // Copyright (C) 2017-2026 HomeBot Cinema
 // Plugin "offline": "Download to Mac" on any title page (slot metaDownloadActions), also for titles the server does not
 // hold yet: the server gets them first (POST /api/offline/fetch, the way Sentinel does) and the Mac app downloads each
-// once it is in the library. Mac app 0.3.0 and later only.
+// once it is in the library. Mac app 0.3.0 and later, or a browser that can keep downloads.
 
 const React = require('react');
 const PropTypes = require('prop-types');
 const { api: serverApi } = require('stremio/common/serverApi');
 const {
-    desktopOfflineV2, byVideo, metaChoices, videoSummary, choiceStatus, videoLabel, videosToRequest, fetchBody, entriesFromFetch, fetchNote,
+    byVideo, metaChoices, videoSummary, choiceStatus, videoLabel, videosToRequest, fetchBody, entriesFromFetch, fetchNote, wordsFor,
 } = require('./logic');
+const { offlineApiV2 } = require('./api');
 const { useOfflineState } = require('./useOfflineState');
 const { useSubtitlePrefs } = require('./useSubtitlePrefs');
 
@@ -26,7 +27,8 @@ const noteStyle = { ...menuStyle, padding: '0.6rem 0.8rem', fontSize: '0.82rem',
 const MetaButton = ({ meta, video, qualityProfileId, className }) => {
     const states = useOfflineState();
     const prefs = useSubtitlePrefs();
-    const app = desktopOfflineV2();
+    const app = offlineApiV2();
+    const w = wordsFor(app);
     const [menu, setMenu] = React.useState(null); // { top, right } while open
     const [busy, setBusy] = React.useState(false);
     const [note, setNote] = React.useState(null); // { text, top, right }: what happened, under the button for a while
@@ -71,7 +73,7 @@ const MetaButton = ({ meta, video, qualityProfileId, className }) => {
             const answer = await serverApi('POST', '/api/offline/fetch', fetchBody(meta, wanted, qualityProfileId));
             const entries = entriesFromFetch(meta, wanted, answer, prefs);
             app.add(entries);
-            say(fetchNote(entries));
+            say(fetchNote(entries, w));
         } catch (e) {
             say(e.status === 403 ? 'Downloads are off for kids profiles.' : `The server could not be asked: ${e.message}`);
         } finally {
@@ -82,15 +84,15 @@ const MetaButton = ({ meta, video, qualityProfileId, className }) => {
 
     const single = choices.length === 1;
     const current = videoSummary(choices[0].videos, byVid);
-    const label = busy ? 'Asking the server…' : single || choices[0].key === 'episode' ? videoLabel(current) : '⬇ Download to Mac';
+    const label = busy ? 'Asking the server…' : single || choices[0].key === 'episode' ? videoLabel(current, w) : `⬇ ${w.dl}`;
     const onClick = () => {
         if (busy) return;
         if (single) { take(choices[0]); return; }
         const r = button.current.getBoundingClientRect();
         setMenu(menu ? null : { top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right) });
     };
-    const tip = single ? (choiceStatus(current) || 'Download to this Mac to watch without a connection. If the server does not have it yet, it gets it first.')
-        : 'Download to this Mac to watch without a connection. Episodes the server does not have yet are fetched there first.';
+    const tip = single ? (choiceStatus(current, w) || `Download ${w.to} to watch without a connection. If the server does not have it yet, it gets it first.`)
+        : `Download ${w.to} to watch without a connection. Episodes the server does not have yet are fetched there first.`;
 
     return (
         <React.Fragment>
@@ -100,13 +102,13 @@ const MetaButton = ({ meta, video, qualityProfileId, className }) => {
             {menu ?
                 <div data-offline-menu="" role="menu" style={{ ...menuStyle, top: menu.top, right: menu.right }}>
                     {choices.map((c) => {
-                        const status = choiceStatus(videoSummary(c.videos, byVid));
+                        const status = choiceStatus(videoSummary(c.videos, byVid), w);
                         return (
                             <button key={c.key} type="button" role="menuitem" style={itemStyle} onClick={() => take(c)}
                                 onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255, 255, 255, 0.08)'; }}
                                 onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}>
                                 {c.label}
-                                <span style={subStyle}>{status || (c.key === 'episode' ? 'Download to this Mac' : 'Aired episodes, to this Mac')}</span>
+                                <span style={subStyle}>{status || (c.key === 'episode' ? `Download ${w.to}` : `Aired episodes, ${w.to}`)}</span>
                             </button>
                         );
                     })}

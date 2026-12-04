@@ -41,8 +41,9 @@ For travel: download titles while you have a connection, watch them later withou
   stops the download with "sign-in needed". Sign in (to the Wi-Fi, then to Cinema) and open the library: it continues.
 - Waiting titles move on only while the app runs (and is signed in). Watch progress made offline stays on the Mac. The
   Locked folder is never offered. App 0.2.0 shows only the library buttons; an older server keeps waiting titles waiting.
-- The buttons come from the `offline` plugin (web UI) and appear only in a Mac app with this feature; the page sends file ids
-  and video ids only (`offline-add`/`offline-sync`/`offline-cancel`/`offline-open` over the shell bridge), never URLs or paths.
+- The buttons come from the `offline` plugin (web UI); the page sends file ids and video ids only
+  (`offline-add`/`offline-sync`/`offline-cancel`/`offline-open` over the shell bridge), never URLs or paths. In a web
+  browser the same buttons download into the browser instead (plugin `offline`, `plugins/offline/AGENTS.md`).
 
 ## How it works
 - `src-tauri/src/main.rs`: window, menu, first-run flow. `server.rs`: the chosen server (`server.json` in the app's config

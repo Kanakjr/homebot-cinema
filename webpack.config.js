@@ -1,6 +1,7 @@
 // Copyright (C) 2017-2023 Smart code 203358507
 
 const path = require('path');
+const fs = require('fs');
 const os = require('os');
 const { execSync } = require('child_process');
 const webpack = require('webpack');
@@ -38,6 +39,20 @@ threadLoader.warmup(
     ],
 );
 
+// Plugin pages: plugins/<id>/page/<name>.html with <name>.js beside it is built into /<name>.html, a standalone page with
+// only its own script (no app). The service worker keeps them; /offline.html is what it shows while there is no connection.
+const PLUGIN_PAGES = fs.readdirSync(path.join(__dirname, 'plugins'), { withFileTypes: true })
+    .filter((d) => d.isDirectory() && !d.name.startsWith('_'))
+    .flatMap((d) => {
+        const dir = path.join(__dirname, 'plugins', d.name, 'page');
+        if (!fs.existsSync(dir)) return [];
+        return fs.readdirSync(dir).filter((f) => f.endsWith('.html')).map((f) => {
+            const name = f.replace(/\.html$/, '');
+            return { name, html: path.join(dir, f), js: path.join(dir, `${name}.js`) };
+        });
+    })
+    .filter((p) => p.name !== 'index' && /^[a-z][a-z0-9-]*$/.test(p.name) && fs.existsSync(p.js));
+
 module.exports = (env, argv) => ({
     mode: argv.mode,
     // production maps stay local for debugging (no sourceMappingURL) and are deleted from the Docker image
@@ -45,7 +60,8 @@ module.exports = (env, argv) => ({
     entry: {
         main: './src/index.js',
         // core worker with Stremio's own API blocked (src/worker/fetchGuard.js)
-        worker: './src/worker/index.js'
+        worker: './src/worker/index.js',
+        ...Object.fromEntries(PLUGIN_PAGES.map((p) => [`page-${p.name}`, p.js])),
     },
     output: {
         path: path.join(__dirname, 'build'),
@@ -247,6 +263,12 @@ module.exports = (env, argv) => ({
                 cleanupOutdatedCaches: true,
                 // the system images stay out of the offline cache so an install's data/art/ override shows (http_server.js)
                 exclude: [/\.map$/, /index\.html$/, /images\/(empty|default_avatar|anonymous|library_placeholder|calendar_placeholder)\.png$/],
+                // no connection: any page of the site opens the downloads kept in this browser (a server error page still shows as it is)
+                runtimeCaching: PLUGIN_PAGES.some((p) => p.name === 'offline') ? [{
+                    urlPattern: ({ request }) => request.mode === 'navigate',
+                    handler: 'NetworkOnly',
+                    options: { precacheFallback: { fallbackURL: 'offline.html' } },
+                }] : [],
             }),
         new CopyWebpackPlugin({
             patterns: [
@@ -261,10 +283,19 @@ module.exports = (env, argv) => ({
         }),
         new HtmlWebPackPlugin({
             template: './src/index.html',
+            chunks: ['main', 'worker'],
             inject: false,
             scriptLoading: 'blocking',
             faviconsPath: 'favicons',
             imagesPath: 'images',
         }),
+        ...PLUGIN_PAGES.map((p) => new HtmlWebPackPlugin({
+            template: p.html,
+            filename: `${p.name}.html`,
+            chunks: [`page-${p.name}`],
+            inject: 'body',
+            // absolute: the service worker serves offline.html for any address, where a relative script path would miss
+            publicPath: '/',
+        })),
     ].filter(Boolean)
 });

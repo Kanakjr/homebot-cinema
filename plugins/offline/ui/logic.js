@@ -10,6 +10,17 @@ function desktopOffline(win) {
 
 const has = (v) => v !== null && v !== undefined;
 
+/** Words for where downloads go: the Mac app, or a web browser's own storage (ui/browser/). */
+const MAC = {
+    kind: 'mac', to: 'to this Mac', here: 'this Mac', on: 'On Mac ✓', onHere: 'On this Mac', titleDone: 'On this Mac ✓', onShort: 'on Mac',
+    count: 'on this Mac', dl: 'Download to Mac', keepOpen: 'the app',
+};
+const BROWSER = {
+    kind: 'browser', to: 'to this browser', here: 'this browser', on: 'Downloaded ✓', onHere: 'Downloaded here', titleDone: 'Downloaded ✓', onShort: 'downloaded',
+    count: 'downloaded', dl: 'Download', keepOpen: 'a Cinema tab',
+};
+const wordsFor = (api) => (api && api.kind === 'browser' ? BROWSER : MAC);
+
 /** What the app needs to download one library file: ids and display text only (it builds the address itself). */
 function entryFor(item, file) {
     const e = {
@@ -44,10 +55,10 @@ const idOf = (fileId) => `lf_${fileId}`;
 const percent = (st) => (st && st.size ? Math.floor((st.bytes / st.size) * 100) : 0);
 
 /** Button text for one file, from its download state ({ state, bytes, size } or undefined). */
-function fileLabel(st) {
+function fileLabel(st, w = MAC) {
     if (!st) return 'Download';
     switch (st.state) {
-        case 'done': return 'On Mac ✓';
+        case 'done': return w.on;
         case 'downloading': return `${percent(st)}%`;
         case 'queued': return 'Queued';
         case 'paused': return 'Paused';
@@ -56,10 +67,10 @@ function fileLabel(st) {
     }
 }
 
-function fileTitle(st, size, formatBytes) {
-    if (!st) return `Download to this Mac (${formatBytes(size)}) to watch without a connection`;
-    if (st.state === 'done') return 'On this Mac: open your downloads';
-    if (st.state === 'downloading' || st.state === 'queued') return 'Downloading to this Mac. Click to cancel';
+function fileTitle(st, size, formatBytes, w = MAC) {
+    if (!st) return `Download ${w.to} (${formatBytes(size)}) to watch without a connection`;
+    if (st.state === 'done') return `${w.onHere}: open your downloads`;
+    if (st.state === 'downloading' || st.state === 'queued') return `${st.note ? `${st.note}. ` : ''}Downloading ${w.to}. Click to cancel`;
     return st.error || 'Download stopped. Click to try again';
 }
 
@@ -79,14 +90,14 @@ function summarize(entries, states) {
 }
 
 /** Text of a title's main button. */
-function titleLabel(item, season, sum, formatBytes) {
+function titleLabel(item, season, sum, formatBytes, w = MAC) {
     const series = item.type === 'series';
-    if (sum.total && sum.done === sum.total) return series ? `Season ${season} on Mac ✓` : 'On this Mac ✓';
+    if (sum.total && sum.done === sum.total) return series ? `Season ${season} ${w.onShort} ✓` : w.titleDone;
     if (sum.active) {
         if (!series) return `Downloading ${sum.size ? Math.floor((sum.bytes / sum.size) * 100) : 0}%`;
         return `Downloading ${sum.done}/${sum.total}`;
     }
-    const what = series ? `Download season ${season}` : 'Download to Mac';
+    const what = series ? `Download season ${season}` : w.dl;
     return sum.remaining ? `⬇ ${what} · ${formatBytes(sum.remaining)}` : `⬇ ${what}`;
 }
 
@@ -183,16 +194,16 @@ function videoSummary(videos, byVid) {
 }
 
 /** One line on where a set of videos is ('' when none is on this Mac or on its way). */
-function choiceStatus(sum) {
-    if (sum.total && sum.done === sum.total) return 'On this Mac ✓';
+function choiceStatus(sum, w = MAC) {
+    if (sum.total && sum.done === sum.total) return w.titleDone;
     if (sum.total === 1 && sum.first) {
         const st = sum.first;
         if (st.state === 'waiting') return st.note || 'Waiting for the server';
-        if (st.state === 'downloading' || st.state === 'queued') return `Downloading to this Mac · ${percent(st)}%`;
+        if (st.state === 'downloading' || st.state === 'queued') return st.note && !st.bytes ? st.note : `Downloading ${w.to} · ${percent(st)}%`;
         return st.error || 'Stopped';
     }
     const parts = [];
-    if (sum.done) parts.push(`${sum.done} on this Mac`);
+    if (sum.done) parts.push(`${sum.done} ${w.count}`);
     if (sum.active) parts.push(`${sum.active} downloading`);
     if (sum.waiting) parts.push(`${sum.waiting} waiting for the server`);
     if (sum.stopped) parts.push(`${sum.stopped} stopped`);
@@ -200,9 +211,9 @@ function choiceStatus(sum) {
 }
 
 /** Short text for the title page's button about one video (the movie, or the episode open). */
-function videoLabel(sum) {
-    if (!sum.first) return '⬇ Download to Mac';
-    if (sum.done === sum.total) return 'On Mac ✓';
+function videoLabel(sum, w = MAC) {
+    if (!sum.first) return `⬇ ${w.dl}`;
+    if (sum.done === sum.total) return w.on;
     const st = sum.first;
     if (st.state === 'waiting') return 'Server first…';
     if (st.state === 'downloading' || st.state === 'queued') return `Downloading ${percent(st)}%`;
@@ -245,16 +256,16 @@ function entriesFromFetch(meta, videos, answer, prefs) {
 }
 
 /** What the page says after asking. */
-function fetchNote(entries) {
+function fetchNote(entries, w = MAC) {
     const now = entries.filter((e) => !e.server).length;
     const later = entries.length - now;
-    if (!later) return now === 1 ? 'Downloading to this Mac' : `Downloading ${now} to this Mac`;
+    if (!later) return now === 1 ? `Downloading ${w.to}` : `Downloading ${now} ${w.to}`;
     const what = later === 1 ? 'The server gets it first' : `The server gets ${later} first`;
-    return `${now ? `${now} downloading now. ` : ''}${what}, then ${later === 1 ? 'it downloads' : 'they download'} to this Mac by ${later === 1 ? 'itself' : 'themselves'} (keep the app open).`;
+    return `${now ? `${now} downloading now. ` : ''}${what}, then ${later === 1 ? 'it downloads' : 'they download'} ${w.to} by ${later === 1 ? 'itself' : 'themselves'} (keep ${w.keepOpen} open).`;
 }
 
 module.exports = {
-    desktopOffline, entryFor, titleEntries, idOf, fileLabel, fileTitle, summarize, titleLabel, toRequest, activeCount,
+    MAC, BROWSER, wordsFor, desktopOffline, entryFor, titleEntries, idOf, fileLabel, fileTitle, summarize, titleLabel, toRequest, activeCount,
     desktopOfflineV2, subtitlePrefs, byVideo, airedEpisodes, metaChoices, videoSummary, choiceStatus, videoLabel, videosToRequest,
     fetchBody, entriesFromFetch, fetchNote, MAX_VIDEOS,
 };

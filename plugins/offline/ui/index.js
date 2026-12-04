@@ -1,6 +1,7 @@
 // Copyright (C) 2017-2026 HomeBot Cinema
-// Plugin "offline" (UI): download titles from the server library to the Mac app, to watch without a connection.
-// Every contribution renders nothing outside a Mac app build that has the download API (window.cinemaDesktop.offline).
+// Plugin "offline" (UI): download titles to watch without a connection, to the Mac app (window.cinemaDesktop.offline) or,
+// in a browser that can keep files, into the browser itself (browser/engine.js; played on /offline.html). ui/api.js picks
+// one; every contribution renders nothing when neither is there (older app builds, browsers without OPFS, plain http).
 
 const React = require('react');
 

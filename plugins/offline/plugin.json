@@ -1,8 +1,8 @@
 {
     "id": "offline",
-    "name": "Download to Mac",
-    "description": "In the Mac app: download movies and episodes to watch without a connection (hotel Wi-Fi, planes), from the server library or from any title page (the server fetches it first, the way Sentinel does), with subtitles in the profile's language. Shows nothing in browsers or older app builds.",
-    "version": "0.2.0",
+    "name": "Offline downloads",
+    "description": "Download movies and episodes to watch without a connection (hotel Wi-Fi, planes): to the Mac app, or into the web browser itself (kept by the browser, played on its own offline page). From the server library or from any title page (the server fetches it first, the way Sentinel does), with subtitles in the profile's language. Browsers get an MP4 copy the server makes beside an MKV; copies nobody downloads for a week are removed.",
+    "version": "0.3.0",
     "defaultEnabled": true,
     "env": []
 }
