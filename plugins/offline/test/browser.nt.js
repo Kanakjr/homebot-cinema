@@ -213,6 +213,7 @@ test('an MP4 is sent as it is; a twin tagged hev1 is made again; unplayable vide
         await t.call('POST', '/api/offline/browser/21');
         await t.api.copies.settle();
         assert.equal(fs.readFileSync(oldTwin, 'utf8'), 'new twin', 'the hev1 twin is replaced');
+        assert.equal(t.db.raw.prepare('SELECT COUNT(*) n FROM offline_twins').get().n, 0, 'a twin core made stays core\'s (never swept)');
         assert.equal((await t.call('POST', '/api/offline/browser/21')).json.state, 'ready');
 
         await t.call('POST', '/api/offline/browser/22');
