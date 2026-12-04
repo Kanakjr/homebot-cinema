@@ -1,15 +1,15 @@
 // Copyright (C) 2017-2026 HomeBot Cinema
-// Plugin "offline": the Mac app's download states, shared by every button on screen (one subscription to the app).
+// Plugin "offline": the download states (Mac app or browser), shared by every button on screen (one subscription).
 
 const React = require('react');
-const { desktopOffline } = require('./logic');
+const { offlineApi } = require('./api');
 
 let snapshot = {};
 const listeners = new Set();
 let attached = false;
 
 function attach() {
-    const api = desktopOffline();
+    const api = offlineApi();
     if (attached || !api) return;
     attached = true;
     api.subscribe((msg) => {
@@ -22,7 +22,7 @@ function attach() {
     api.sync();
 }
 
-/** { 'lf_<file id>': { state, bytes, size, error } } for every download on this Mac. */
+/** { 'lf_<file id>': { state, bytes, size, error } } for every download kept here. */
 function useOfflineState() {
     const [state, setState] = React.useState(snapshot);
     React.useEffect(() => {

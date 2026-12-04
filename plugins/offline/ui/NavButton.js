@@ -1,19 +1,22 @@
 // Copyright (C) 2017-2026 HomeBot Cinema
-// Plugin "offline": "On this Mac" in the top bar (slot navButtons), with the number of downloads still running.
-// Opens the app's own downloads page, which also works without a connection. Mac app only.
+// Plugin "offline": downloads in the top bar (slot navButtons), with the number still running. Opens the downloads
+// page, which also works without a connection: the Mac app's own, or /offline.html in a browser.
 
 const React = require('react');
 const PropTypes = require('prop-types');
 const { Button } = require('stremio/components');
-const { desktopOffline, activeCount } = require('./logic');
+const { activeCount, wordsFor } = require('./logic');
+const { offlineApi } = require('./api');
 const { useOfflineState } = require('./useOfflineState');
 
 const NavButton = ({ className, iconClassName }) => {
     const states = useOfflineState();
-    const api = desktopOffline();
+    const api = offlineApi();
     if (!api) return null;
+    const w = wordsFor(api);
     const running = activeCount(states);
-    const title = running ? `On this Mac: ${running} downloading` : 'On this Mac: downloads you can watch offline';
+    const where = w.kind === 'browser' ? 'Downloads' : 'On this Mac';
+    const title = running ? `${where}: ${running} downloading` : `${where}: what you can watch offline`;
     return (
         <Button className={className} title={title} aria-label={title} tabIndex={-1} onClick={() => api.open()}>
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

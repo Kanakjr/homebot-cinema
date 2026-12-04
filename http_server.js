@@ -656,7 +656,8 @@ app.get(/^\/images\/(empty|default_avatar|anonymous|library_placeholder|calendar
 app.use(express.static(build_path, {
     setHeaders: (res, filePath) => {
         const basename = path.basename(filePath);
-        if (filePath === index_path || basename === 'index.html' || basename === 'service-worker.js' || basename === 'manifest.json') {
+        // every page (index.html, plugin pages like offline.html) is fetched fresh; the service worker keeps its own copies
+        if (filePath === index_path || basename.endsWith('.html') || basename === 'service-worker.js' || basename === 'manifest.json') {
             res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
             res.set('Pragma', 'no-cache');
             res.set('Expires', '0');

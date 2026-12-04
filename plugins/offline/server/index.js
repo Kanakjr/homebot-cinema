@@ -6,12 +6,17 @@
 //                                     (downloading there), 'searching', 'failed' (+ error) or 'none'
 //   GET  /api/offline/subtitles/:fileId?langs=       subtitles to save beside a download
 //   GET  /api/offline/subtitles/:fileId/:key?langs=  one of them, bytes as stored (the app picks the extension)
+//        (&embedded=1 adds the text tracks inside the file, extracted as WebVTT for browsers: mpv reads them itself)
+//   POST /api/offline/browser/:fileId  a copy a web browser can play and keep (browser.js): 'preparing' (+ progress),
+//                                      'ready' (+ size, etag, mime) or 'failed' (+ error); starts the copy when needed
+//   GET  /api/offline/browser/:fileId/file  that copy, with Range and If-Range (the browser resumes a dropped download)
 // The app calls videos/subtitles with its Cloudflare sign-in only (no profile cookie): login, never requireProfile.
 // Nothing here fetches an address a client names: subtitle keys stand for sources this server found itself.
 
 const fs = require('fs');
 const path = require('path');
 const S = require('./subs');
+const B = require('./browser');
 
 const NO_STORE = 'private, no-store';
 const MAX_VIDEOS = 60;
@@ -74,6 +79,12 @@ function register(ctx) {
             record_id TEXT NOT NULL,
             at INTEGER NOT NULL
         )`,
+        // MP4 twins this plugin made for browsers (browser.js), deleted after a week without a download
+        `CREATE TABLE offline_twins (
+            path TEXT PRIMARY KEY,
+            made_at INTEGER NOT NULL,
+            used_at INTEGER NOT NULL
+        )`,
     ]);
     const raw = ctx.db.raw;
     raw.prepare('DELETE FROM offline_grabs WHERE at < ?').run(Date.now() - GRAB_KEEP_MS);
@@ -82,7 +93,17 @@ function register(ctx) {
         set: (videoId, recordId) => raw.prepare(`INSERT INTO offline_grabs (video_id, record_id, at) VALUES (?, ?, ?)
             ON CONFLICT(video_id) DO UPDATE SET record_id = excluded.record_id, at = excluded.at`).run(videoId, recordId, Date.now()),
     };
-    const subCache = new Map(); // `${fileId}|${langs}` -> { at, list }
+    const subCache = new Map(); // `${fileId}|${langs}|${embedded}` -> { at, list }
+    const copies = B.createBrowserCopies({
+        library, downloads, isInsideRoots: sdk.isInsideRoots, raw, dataPath: ctx.dataDir(), log: ctx.log,
+        probe: services.ffprobe, ffmpeg: services.ffmpeg,
+    });
+    const subsRoot = path.join(ctx.dataDir(), 'subs') + path.sep;
+    const sweep = () => { try { copies.sweep(); } catch (e) { ctx.log.warn('twin sweep failed:', e.message); } };
+    const firstSweep = setTimeout(sweep, 60 * 1000);
+    const sweeper = setInterval(sweep, 6 * 60 * 60 * 1000);
+    if (firstSweep.unref) firstSweep.unref();
+    if (sweeper.unref) sweeper.unref();
     let chain = Promise.resolve(); // searches run one at a time, across requests (the stream addon and probes are shared)
 
     const notKids = (req, res, next) => (req.profile && (req.profile.is_kid || req.profile.isKid) ? res.status(403).json({ error: 'kids_restricted' }) : next());
@@ -202,14 +223,17 @@ function register(ctx) {
         res.json({ videos: out });
     });
 
-    async function subtitleList(fileId, langs) {
-        const ck = `${fileId}|${langs.join(',')}`;
+    async function subtitleList(fileId, langs, embedded) {
+        const ck = `${fileId}|${langs.join(',')}|${embedded ? 1 : 0}`;
         const hit = subCache.get(ck);
         if (hit && Date.now() - hit.at < SUB_CACHE_MS) return hit.list;
         const p = library.filePath(fileId);
         if (!p || !sdk.isInsideRoots(p)) return null;
         const candidates = S.sidecarsFor(p).filter((s) => sdk.isInsideRoots(s.path))
             .map((s) => ({ source: 'release', lang: s.lang, forced: s.forced, src: `file:${s.path}` }));
+        if (embedded) {
+            for (const s of copies.embeddedSubs(p) || []) candidates.push({ source: 'release', lang: s.lang, forced: s.forced, src: `vtt:${s.path}` });
+        }
         const found = library.fileByPath(p);
         const item = found && found.item;
         const f = found && found.file;
@@ -236,14 +260,14 @@ function register(ctx) {
 
     app.get('/api/offline/subtitles/:fileId(\\d+)', auth.requireLogin, async (req, res) => {
         res.set('Cache-Control', NO_STORE);
-        const list = await subtitleList(Number(req.params.fileId), S.parseLangs(req.query.langs));
+        const list = await subtitleList(Number(req.params.fileId), S.parseLangs(req.query.langs), req.query.embedded === '1');
         if (!list) return res.status(404).json({ error: 'not_found' });
         return res.json({ subtitles: list.map(({ key, lang, source }) => ({ key, lang, source })) });
     });
 
     app.get('/api/offline/subtitles/:fileId(\\d+)/:key([0-9a-f]{24})', auth.requireLogin, async (req, res) => {
         res.set('Cache-Control', NO_STORE);
-        const list = await subtitleList(Number(req.params.fileId), S.parseLangs(req.query.langs));
+        const list = await subtitleList(Number(req.params.fileId), S.parseLangs(req.query.langs), req.query.embedded === '1');
         const sub = list && list.find((s) => s.key === req.params.key);
         if (!sub) return res.status(404).json({ error: 'not_found' });
         try {
@@ -251,6 +275,10 @@ function register(ctx) {
             if (sub.src.startsWith('file:')) {
                 const p = sub.src.slice(5);
                 if (!sdk.isInsideRoots(p) || fs.statSync(p).size > MAX_SUB_BYTES) return res.status(404).json({ error: 'not_found' });
+                buf = fs.readFileSync(p);
+            } else if (sub.src.startsWith('vtt:')) {
+                const p = sub.src.slice(4);
+                if (!p.startsWith(subsRoot) || fs.statSync(p).size > MAX_SUB_BYTES) return res.status(404).json({ error: 'not_found' });
                 buf = fs.readFileSync(p);
             } else {
                 buf = await get(sub.src.slice(4), 20000, MAX_SUB_BYTES);
@@ -262,7 +290,20 @@ function register(ctx) {
         }
     });
 
-    return { stateOf, searchOne, settle: () => chain };
+    app.post('/api/offline/browser/:fileId(\\d+)', auth.requireLogin, async (req, res) => {
+        res.set('Cache-Control', NO_STORE);
+        const st = await copies.status(Number(req.params.fileId)).catch((e) => ({ state: 'failed', error: e.message }));
+        if (!st) return res.status(404).json({ error: 'not_found' });
+        return res.json(st);
+    });
+
+    app.get('/api/offline/browser/:fileId(\\d+)/file', auth.requireLogin, (req, res) => {
+        const file = copies.fileFor(Number(req.params.fileId));
+        if (!file) return res.status(404).set('Cache-Control', NO_STORE).json({ error: 'not_ready' });
+        return B.sendFile(req, res, file, NO_STORE);
+    });
+
+    return { stateOf, searchOne, copies, settle: () => chain, stop: () => { clearTimeout(firstSweep); clearInterval(sweeper); } };
 }
 
 module.exports = { register, parseVideoId, entryOf };

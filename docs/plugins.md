@@ -16,6 +16,7 @@ a plugin off removes its routes, its UI and its background work. Core never impo
 | `controllers` | Settings > Controllers for game controllers in the macOS desktop app: layout presets, remapping per button, live tester, connect and battery notices | on | the desktop app (the controller reading is in `desktop/`) |
 | `remote` | Push-to-play casting and real-time remote control between devices (e.g. Android phone to Mac Mini) | on | nothing |
 | `mdblist` | Rotten Tomatoes (Tomatometer & Audience), Metacritic, IMDb and Letterboxd ratings on movie and series pages | on | `MDBLIST_API_KEY` |
+| `offline` | Download movies and episodes to watch without a connection: to the **Mac app** (the app keeps them) or into a **web browser** (kept by the browser, played on `/offline.html`, which the service worker shows when there is no connection); from the library or any title page (the server fetches it first), with subtitles | on | nothing (browsers: a secure context with OPFS; MKV files get an MP4 copy, which needs `ffmpeg`) |
 | `getapp` | Signed-in download page (`/api/getapp/`) for the installers in `data/plugin-data/getapp/` (`.dmg`, `.apk`, optional `screenshot.png`), with setup steps per platform | off | nothing |
 | `livesubs` | AI subtitles generated live by Whisper for torrents and library files: transcribes ahead of the playhead, draws the lines in the player; opt-in as "AI · live" in the subtitles menu (prototype) | off | `LIVESUBS_WHISPER_URL` (a whisper.cpp server) |
 | `ai` | AI copilot drawer (sparkle button): recommendations, server questions, staged downloads | off | `GEMINI_API_KEY` |
@@ -49,6 +50,7 @@ plugins/<id>/
   README.md          optional: setup for people (scripts, mounts, keys)
   server/index.js    module.exports = { register(ctx) }
   ui/index.js        module.exports = { <slot>: [...] }
+  page/<name>.html   optional standalone page with <name>.js beside it, served as /<name>.html (see Plugin pages)
   test/*.nt.js       backend tests (node:test), run by `pnpm test:server`
   test/*.spec.js     UI tests (jest), run by `pnpm test`
   scripts/           optional host-side helpers (never run by the app)
@@ -121,6 +123,14 @@ plugin's files.
 To add a slot: add the name to `SLOTS`, render it in the core file, and list it here and in docs/upstream-touchpoints.md.
 Slots are how we keep upstream files stable: a feature gets a place in a screen once, and after that it changes only its own
 folder.
+
+## Plugin pages
+
+A plugin can ship a standalone page: `plugins/<id>/page/<name>.html` with `<name>.js` beside it is built (webpack.config.js)
+into `/<name>.html` with only its own script, not the app (no core, no slots, no React unless it imports it). Names are
+lower-case (`index` is refused). The service worker precaches them. Plugin `offline` uses one: `/offline.html`, which the
+service worker serves for any page load while there is no connection. A page should work when its plugin is off (it can
+call `/api/plugins` or just fail softly), because the build includes every plugin's pages.
 
 ## Private plugins
 

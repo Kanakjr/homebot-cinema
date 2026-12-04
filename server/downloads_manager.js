@@ -455,21 +455,16 @@ class DownloadsManager {
 
         this.remuxingJobs.add(filePath);
         console.log(`[DownloadsManager] Background remuxing to faststart MP4: ${path.basename(filePath)}`);
-        const { spawn } = require('child_process');
+        const { spawn, execFile } = require('child_process');
         const tmpMp4 = `${mp4Path}.tmp.mp4`;
-        const proc = spawn('ffmpeg', [
-            '-y',
-            '-i', filePath,
-            '-map', '0:v:0',
-            '-map', '0:a:0?',
-            '-sn',
-            '-c:v', 'copy',
-            '-c:a', 'aac',
-            '-ac', '2',
-            '-b:a', '192k',
-            '-movflags', '+faststart',
-            tmpMp4
-        ]);
+        // the video codec first: Safari plays HEVC in MP4 only when it is tagged hvc1 (a copy from MKV is tagged hev1)
+        execFile('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', filePath],
+            { timeout: 60000 }, (_err, out) => this._remux(filePath, mp4Path, tmpMp4, String(out || '').trim().split('\n')[0], spawn));
+    }
+
+    _remux(filePath, mp4Path, tmpMp4, videoCodec, spawn) {
+        const proc = spawn('ffmpeg', DownloadsManager.remuxArgs(filePath, tmpMp4, videoCodec));
+        proc.on('error', () => { this.remuxingJobs.delete(filePath); });
 
         proc.on('close', (code) => {
             this.remuxingJobs.delete(filePath);
@@ -493,6 +488,24 @@ class DownloadsManager {
                 try { fs.unlinkSync(tmpMp4); } catch (_) {}
             }
         });
+    }
+
+    /** ffmpeg arguments for the background remux: video copied (HEVC tagged hvc1), first audio track as stereo AAC. */
+    static remuxArgs(filePath, tmpMp4, videoCodec) {
+        return [
+            '-y',
+            '-i', filePath,
+            '-map', '0:v:0',
+            '-map', '0:a:0?',
+            '-sn',
+            '-c:v', 'copy',
+            ...(videoCodec === 'hevc' ? ['-tag:v', 'hvc1'] : []),
+            '-c:a', 'aac',
+            '-ac', '2',
+            '-b:a', '192k',
+            '-movflags', '+faststart',
+            tmpMp4
+        ];
     }
 
     // Range-capable HTTP media streaming with automatic MP4 optimization
