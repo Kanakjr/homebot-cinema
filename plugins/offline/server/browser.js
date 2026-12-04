@@ -229,8 +229,10 @@ function createBrowserCopies(deps) {
         }
         const target = targetFor(src);
         let twin = null;
+        let existed = false;
         if (target !== src) {
             const st = statOf(target);
+            existed = Boolean(st);
             const ok = st && browserReady(await probeCached(target).catch(() => null));
             if (!ok) twin = target;
         }
@@ -249,7 +251,8 @@ function createBrowserCopies(deps) {
         }
         if (twin) {
             fs.renameSync(tmpTwin, twin);
-            twins.add(twin);
+            // a twin core made (the web player's remux) is fixed in place but stays core's: the sweep never deletes it
+            if (!existed) twins.add(twin);
         }
         if (dir && !embeddedSubs(src)) {
             const kept = [];

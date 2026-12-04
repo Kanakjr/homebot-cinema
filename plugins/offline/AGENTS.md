@@ -59,7 +59,8 @@ hold yet and make browser-playable copies. Read docs/plugins.md for the contract
 - `GET /api/offline/browser/:fileId/file` (login): the copy, with Range/If-Range and a strong ETag (`"<size>-<mtime>"`),
   `Cache-Control: private, no-store`; no `.mp4` in the path so Cloudflare does not cache it.
 - Table `offline_twins`: twins this plugin made. A sweep (every 6 h) deletes those unused for 7 days (only when the
-  original is still beside them), and extracted subtitles unused for 60 days. Twins core made are never touched.
+  original is still beside them), and extracted subtitles unused for 60 days. A twin core made that browsers cannot play
+  (hev1, AC3 audio) is rewritten in place but stays core's: never in the table, never swept.
 - Subtitle languages come from the profile's player setting (`ui/useSubtitlePrefs.js`): that language plus English are
   saved; that language is turned on when playing, or subtitles stay off when the profile has them off.
 - The Locked folder (`vault`) is never offered: it is not in the library.
