@@ -20,6 +20,7 @@ mod metal;
 mod metalview;
 mod mpv;
 mod nowplaying;
+mod offline;
 mod server;
 mod shell;
 
@@ -70,10 +71,93 @@ fn ui_config(app: &tauri::AppHandle) -> Option<Ui> {
     Some(ui_for(public, env!("CINEMA_LOCAL_ORIGIN_BAKED")))
 }
 
+/// The server this app is set up for (same order as `ui_config`, without the forced-setup test switch).
+pub(crate) fn current_server(app: &tauri::AppHandle) -> Option<server::Server> {
+    if let Ok(u) = std::env::var("SPIKE_URL") {
+        return Some(server::Server { public: u, local: String::new() });
+    }
+    if let Some(s) = server::load(app) {
+        return Some(s);
+    }
+    let public = env!("CINEMA_ORIGIN_BAKED");
+    if public.contains("example.com") {
+        return None;
+    }
+    Some(server::Server { public: public.into(), local: env!("CINEMA_LOCAL_ORIGIN_BAKED").into() })
+}
+
 /// The bundled page that asks for the server address.
 fn setup_url() -> tauri::Url {
     // the app's own pages are served from the tauri:// scheme on macOS
     "tauri://localhost/setup.html".parse().expect("static url")
+}
+
+/// The bundled page that lists and plays the downloads on this Mac (works without a connection).
+fn offline_url() -> tauri::Url {
+    "tauri://localhost/offline.html".parse().expect("static url")
+}
+
+fn stop_playback(app: &tauri::AppHandle) {
+    if let Some(m) = app.state::<Player>().0.lock().unwrap().clone() {
+        let _ = m.command(&["stop".into()]);
+    }
+}
+
+/// Show "On this Mac" (menu Go › On This Mac, the web UI's button, or a launch without a connection).
+pub(crate) fn open_offline_page(app: &tauri::AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        stop_playback(&app);
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.navigate(offline_url());
+        }
+    });
+}
+
+/// Leave the offline page for the server (the home address when it answers). Off the main thread: it probes. When the
+/// server cannot be reached the window stays where it is (a page that cannot load would leave it blank) and the
+/// offline page says so.
+fn open_server(app: &tauri::AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let Some(w) = app.get_webview_window("main") else { return };
+        let target = match current_server(&app) {
+            Some(s) => {
+                let start = ui_for(&s.public, &s.local).start;
+                if !net_reachable(&start, Duration::from_secs(4)) {
+                    let msg = "The server can't be reached from here right now. Your downloads still play on this Mac.";
+                    let _ = w.eval(format!("window.__offlineNotice&&window.__offlineNotice({})", serde_json::to_string(msg).unwrap()));
+                    return;
+                }
+                start.parse().unwrap_or_else(|_| setup_url())
+            }
+            None => setup_url(),
+        };
+        stop_playback(&app);
+        let _ = w.navigate(target);
+    });
+}
+
+#[tauri::command]
+fn offline_go_online(app: tauri::AppHandle) {
+    open_server(&app);
+}
+
+/// Can this address be reached at all (DNS and a TCP connection), within `limit`? Run before the window opens, so
+/// it never waits longer than that, even when DNS hangs on a captive portal.
+fn net_reachable(url: &str, limit: Duration) -> bool {
+    let Ok(u) = url.parse::<tauri::Url>() else { return false };
+    let (Some(host), Some(port)) = (u.host_str().map(String::from), u.port_or_known_default()) else { return false };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        use std::net::ToSocketAddrs;
+        let ok = (host.as_str(), port)
+            .to_socket_addrs()
+            .map(|mut addrs| addrs.any(|a| std::net::TcpStream::connect_timeout(&a, Duration::from_millis(1500)).is_ok()))
+            .unwrap_or(false);
+        let _ = tx.send(ok);
+    });
+    rx.recv_timeout(limit).unwrap_or(false)
 }
 
 #[tauri::command]
@@ -135,6 +219,7 @@ fn build_menu(app: &tauri::App) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> 
         &MenuItem::with_id(app, "go-downloads", "Downloads", true, Some("CmdOrCtrl+5"))?,
         &MenuItem::with_id(app, "go-settings", "Settings", true, Some("CmdOrCtrl+6"))?,
         &MenuItem::with_id(app, "go-admin", "Admin", true, Some("CmdOrCtrl+7"))?,
+        &MenuItem::with_id(app, "go-offline", "On This Mac", true, Some("CmdOrCtrl+8"))?,
         &PredefinedMenuItem::separator(app)?,
         &MenuItem::with_id(app, "go-back", "Back", true, Some("CmdOrCtrl+["))?,
         &MenuItem::with_id(app, "go-forward", "Forward", true, Some("CmdOrCtrl+]"))?,
@@ -584,10 +669,27 @@ fn main() {
             get_server,
             set_server,
             metalfx_toggle,
-            metalfx_status
+            metalfx_status,
+            offline_go_online,
+            offline::offline_list,
+            offline::offline_action,
+            offline::offline_open_folder,
+            offline::offline_play,
+            offline::offline_progress,
+            offline::offline_poster
         ])
         .on_menu_event(|app, event| {
             let id = event.id().as_ref();
+            // On the app's own pages (offline, setup) there is no web UI to take a route: go to the server instead.
+            let on_app_page = app.get_webview_window("main").and_then(|w| w.url().ok()).map_or(false, |u| u.scheme() == "tauri");
+            if id == "go-offline" {
+                open_offline_page(app);
+                return;
+            }
+            if on_app_page && id.starts_with("go-") && !matches!(id, "go-back" | "go-forward" | "go-search") {
+                open_server(app);
+                return;
+            }
             match id {
                 "change-server" => {
                     server::clear(app);
@@ -631,16 +733,27 @@ fn main() {
         })
         .setup(|app| {
             app.set_menu(build_menu(app)?)?;
+            app.manage(offline::Offline::load(app.handle()));
             let ui = ui_config(app.handle());
             // SPIKE_LOCAL_PAGE: the spike's own overlay page (development). Everything else is treated as remote
             // content: hardened mpv, render API, no mpv log file.
             let spike_page = ui.is_none() && std::env::var("SPIKE_LOCAL_PAGE").is_ok();
             let remote = !spike_page;
+            // No connection (plane, hotel Wi-Fi not signed in yet) and something downloaded: open "On this Mac"
+            // instead of a page that cannot load. CINEMA_START_OFFLINE=1 forces it (tests).
+            let start_offline = ui.is_some()
+                && (std::env::var("CINEMA_START_OFFLINE").as_deref() == Ok("1")
+                    || (app.state::<offline::Offline>().has_finished()
+                        && !net_reachable(&ui.as_ref().unwrap().start, Duration::from_millis(2500))));
             let target = match &ui {
+                Some(_) if start_offline => WebviewUrl::App("offline.html".into()),
                 Some(u) => WebviewUrl::External(u.start.parse().map_err(|e| format!("bad web UI URL: {e}"))?),
                 None if spike_page => WebviewUrl::App("index.html".into()),
                 None => WebviewUrl::App("setup.html".into()),
             };
+            if start_offline {
+                eprintln!("[offline] the server cannot be reached: opening the downloads on this Mac");
+            }
             let mut builder = WebviewWindowBuilder::new(app, "main", target)
                 .title("HomeBot Cinema")
                 .inner_size(1280.0, 760.0) // the size Window › Zoom returns to
@@ -657,6 +770,7 @@ fn main() {
             }
             let win = builder.build()?;
             gamepad::start(app.handle());
+            offline::pump(app.handle()); // downloads that were running when the app quit continue
             if let Some((public, local)) = ui.and_then(|u| u.home) {
                 home::spawn_watcher(app.handle().clone(), public, local);
             }

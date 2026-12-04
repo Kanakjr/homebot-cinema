@@ -120,6 +120,11 @@ fn invoke(app: &AppHandle, window: &WebviewWindow, method: &str, args: &[Value])
                 });
             }
         }
+        // "On this Mac" (offline.rs): the web UI names library files by id; it never passes URLs or paths.
+        "offline-add" => crate::offline::add_from_page(app, args.first()),
+        "offline-sync" => crate::offline::sync_from_page(app),
+        "offline-cancel" => crate::offline::cancel_from_page(app, args.first()),
+        "offline-open" => crate::open_offline_page(app),
         "app-ready" => eprintln!("[shell] app-ready"),
         "quit" => app.exit(0),
         // { title, artist?, artUrl? } for the system's Now Playing (play state comes from mpv itself)

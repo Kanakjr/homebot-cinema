@@ -14,6 +14,24 @@ Optional second field: a **home-network address** (for example `http://localhost
 it answers, the app uses it directly instead of going out through the internet and back. Plain `http` is accepted only for
 local addresses; everything else must be `https`.
 
+## On this Mac (downloads to watch offline)
+For travel: download titles while you have a connection, watch them later without one.
+- On a title in **On server**, **⬇ Download to Mac** (a movie, or the season shown) or **Download** on one file row.
+  The top bar's download icon (or **Go → On This Mac**, ⌘8) opens the downloads page; it shows progress, pause and cancel.
+- Downloads run in the app, not the page: they keep going while you browse, survive dropped Wi-Fi (retry with backoff, then
+  resume from where they stopped with an HTTP `Range` request), and continue after the app is restarted. The Mac does not
+  sleep while one runs (`caffeinate -i`). Two run at a time. 1 GB of disk is always left free.
+- If the server can't be reached when the app starts, it opens **On this Mac** instead. Playback there uses the same mpv
+  player (audio and subtitle menus, ±10 s, fullscreen, resume where you stopped, next episode plays by itself).
+- Files go to `~/Movies/HomeBot Cinema/` (`Movies/<Title (Year)>/`, `TV/<Show>/Season NN/`) under their original names, so
+  other players open them too. The list, watch positions and posters are in the app's data folder (`offline/library.json`).
+- A hotel Wi-Fi login page or an expired Cloudflare sign-in is never saved as video: any redirect, 401/403 or HTML answer
+  stops the download with "sign-in needed". Sign in (to the Wi-Fi, then to Cinema) and open the library: it continues.
+- Only files already in the server library can be downloaded (grab a title to the server first). Watch progress made
+  offline stays on the Mac; addon subtitles are not downloaded (embedded ones play). The Locked folder is never offered.
+- The buttons come from the `offline` plugin (web UI) and appear only in a Mac app with this feature; the page sends file ids
+  only (`offline-add`/`offline-sync`/`offline-cancel`/`offline-open` over the shell bridge), never URLs or paths.
+
 ## How it works
 - `src-tauri/src/main.rs`: window, menu, first-run flow. `server.rs`: the chosen server (`server.json` in the app's config
   folder), address checks, and the permission for that one origin to call the shell bridge.

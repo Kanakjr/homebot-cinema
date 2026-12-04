@@ -1,6 +1,6 @@
 [package]
 name = "cinema-desktop-spike"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 
 [features]
@@ -24,3 +24,6 @@ libc = "0.2"
 raw-window-handle = "0.6"
 objc2 = "0.6"
 core-graphics = "0.25"
+# offline downloads (offline.rs): macOS's own TLS (keychain trust, so a company's TLS-inspecting proxy works too) and
+# the system proxy settings
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "system-proxy"] }

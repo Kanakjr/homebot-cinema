@@ -15,11 +15,13 @@
 //   metaDetailsSections { id, Component({ type, id, videoId, meta }) } -> title page, under the description (MetaDetails.js)
 //   accents          { key, label, color, secondary }                -> accent palette (src/common/theme.js)
 //   serverLibraryTiles { id, Component({ admin }) }                  -> Server library, after the title grid (ServerLibrary.js)
+//   serverTitleActions { id, Component({ item, season, className }) } -> a title on the server: hero buttons (ServerTitle.js)
+//   serverFileActions  { id, Component({ item, file, label, className }) } -> each file row of that title (ServerTitle.js)
 // Adding a slot = one entry here + one call site in core; list it in docs/plugins.md.
 
 const registry = require('./registry');
 
-const SLOTS = ['routes', 'appOverlays', 'navButtons', 'discoverActions', 'playerOverlays', 'playerControls', 'playerMenuItems', 'subtitleSources', 'settingsSections', 'adminTabs', 'metaDetailsSections', 'accents', 'serverLibraryTiles'];
+const SLOTS = ['routes', 'appOverlays', 'navButtons', 'discoverActions', 'playerOverlays', 'playerControls', 'playerMenuItems', 'subtitleSources', 'settingsSections', 'adminTabs', 'metaDetailsSections', 'accents', 'serverLibraryTiles', 'serverTitleActions', 'serverFileActions'];
 
 let active = new Set();
 let loaded = false;
