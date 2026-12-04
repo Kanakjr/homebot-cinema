@@ -28,6 +28,7 @@ Search, Library, Calendar and Settings (playback not exercised), plus a search o
 | `api.mdblist.com` | MDBList (community) | `mdblist` plugin, server-side: Rotten Tomatoes (Tomatometer & Audience), Metacritic, IMDb and Letterboxd ratings. Cached in SQLite. | IMDb ids of titles browsed and title pages opened (from the server's IP) |
 | `generativelanguage.googleapis.com`, `api.telegram.org` | Google, Telegram | `ai` and `telegram` plugins, server-side | Copilot prompts (titles only); alert text |
 | Your addons and stream sources | You choose | Whatever you add to `data/addons.json` / `STREAM_ADDON_URL` | Their requests |
+| Subtitle addons in `data/addons.json` (by default `opensubtitles-v3.strem.io`) | You choose | `offline` plugin, server-side: when the Mac app downloads a library file, the server asks them for subtitles in the profile's language and English, then fetches the ones it picks (only when the release brought none) | IMDb id, season and episode, the file's OpenSubtitles hash, size and name (from the server's IP) |
 | `stremio/server` container | Stremio | Streaming and transcoding | Not audited yet |
 
 ## If you want to go further

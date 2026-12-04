@@ -59,6 +59,8 @@
     .progress { height: 6px; border-radius: 3px; background: #22222a; margin-top: 7px; overflow: hidden; }
     .progress i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--gold)); transition: width .45s; }
     .progress.paused i { background: #55555f; }
+    .progress.waiting { display: none; }
+    .hint { color: var(--muted, #8a8a96); font-size: 12.5px; margin: 10px 2px 0; }
     .watched { color: #7bd88f; font-weight: 700; font-size: 12px; }
     .icon-btn { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: #17171e; display: grid; place-items: center; }
     .icon-btn:hover { background: #22222b; }
@@ -280,7 +282,7 @@
             list.forEach(function (s) {
                 var it = byId(s.id);
                 if (!it) return;
-                it.bytes = s.bytes; it.size = s.size; it.error = s.error;
+                it.bytes = s.bytes; it.size = s.size; it.error = s.error; it.note = s.note;
                 var bar = app.querySelector('[data-prog="' + CSS.escape(s.id) + '"]');
                 if (bar) bar.style.width = pct(it) + '%';
                 var meta = app.querySelector('[data-status="' + CSS.escape(s.id) + '"]');
@@ -297,6 +299,8 @@
             case 'queued': return 'Waiting · ' + amount;
             case 'paused': return 'Paused · ' + amount;
             case 'signin': return i.error || 'Waiting for a sign-in (hotel Wi-Fi or Cinema)';
+            // not in the server's library yet: the server is getting it; it downloads here once it is there
+            case 'waiting': return (i.note || 'Waiting for the server') + (i.size ? ' · ' + bytes(i.size) : '');
             case 'failed': return i.error || 'Failed';
             default: return bytes(i.size);
         }
@@ -306,13 +310,13 @@
         var label = epLabel(i);
         var btns = '';
         if (i.state === 'downloading' || i.state === 'queued') btns += '<button class="icon-btn" data-act="pause" data-id="' + esc(i.id) + '" title="Pause">' + ICON.pause + '</button>';
-        else btns += '<button class="icon-btn" data-act="resume" data-id="' + esc(i.id) + '" title="' + (i.state === 'paused' ? 'Resume' : 'Try again') + '">' + (i.state === 'paused' ? ICON.play : ICON.retry) + '</button>';
-        btns += '<button class="icon-btn" data-act="remove" data-id="' + esc(i.id) + '" title="Cancel and delete">' + ICON.x + '</button>';
+        else if (i.state !== 'waiting') btns += '<button class="icon-btn" data-act="resume" data-id="' + esc(i.id) + '" title="' + (i.state === 'paused' ? 'Resume' : 'Try again') + '">' + (i.state === 'paused' ? ICON.play : ICON.retry) + '</button>';
+        btns += '<button class="icon-btn" data-act="remove" data-id="' + esc(i.id) + '" title="' + (i.fileId ? 'Cancel and delete' : 'Stop waiting for it') + '">' + ICON.x + '</button>';
         var err = (i.state === 'failed' || i.state === 'signin');
         return '<div class="row">' +
             '<div class="thumb" data-poster="' + esc(i.id) + '"></div>' +
             '<div class="main"><div class="name">' + esc(i.title) + (label ? ' · ' + esc(label) : '') + '</div>' +
-            '<div class="progress' + (i.state === 'downloading' ? '' : ' paused') + '"><i data-prog="' + esc(i.id) + '" style="width:' + pct(i) + '%"></i></div>' +
+            '<div class="progress' + (i.state === 'downloading' ? '' : ' paused') + (i.state === 'waiting' ? ' waiting' : '') + '"><i data-prog="' + esc(i.id) + '" style="width:' + pct(i) + '%"></i></div>' +
             '<div class="meta' + (err ? ' err' : '') + '" data-status="' + esc(i.id) + '">' + esc(statusText(i)) + '</div></div>' + btns + '</div>';
     }
 
@@ -342,7 +346,8 @@
             '<div class="actions"><button class="btn" data-act="folder">Show in Finder</button>' +
             (data.server ? '<button class="btn primary" data-act="online">Back to the library</button>' : '') + '</div></div>';
 
-        if (active.length) html += '<h2>Downloading</h2>' + active.map(activeRow).join('');
+        if (active.length) html += '<h2>Downloading</h2>' + active.map(activeRow).join('') +
+            (active.some(function (i) { return i.state === 'waiting'; }) ? '<p class="hint">Titles not in the library yet: the server gets them first, then they download here by themselves while this app is open.</p>' : '');
         if (movies.length) {
             html += '<h2>Movies</h2><div class="grid">' + movies.map(function (i) {
                 return '<div class="card"><button class="more" data-act="more" data-id="' + esc(i.id) + '" title="More">' + ICON.more + '</button>' +
@@ -422,9 +427,12 @@
                 var it = byId(id);
                 if (!it) return;
                 var unfinished = it.state !== 'done';
-                var ok = await confirmBox(unfinished ? 'Cancel this download?' : 'Delete from this Mac?',
-                    (it.title + (epLabel(it) ? ' ' + epLabel(it) : '')) + (unfinished ? ': the part downloaded so far is deleted.' : ' (' + bytes(it.size) + ') is removed from this Mac. It stays on the server.'),
-                    unfinished ? 'Cancel download' : 'Delete');
+                var what = it.title + (epLabel(it) ? ' ' + epLabel(it) : '');
+                var ok = !it.fileId
+                    ? await confirmBox('Stop waiting for this?', what + ' is no longer downloaded to this Mac. The server keeps getting it for the library.', 'Stop waiting')
+                    : await confirmBox(unfinished ? 'Cancel this download?' : 'Delete from this Mac?',
+                        what + (unfinished ? ': the part downloaded so far is deleted. It stays on the server.' : ' (' + bytes(it.size) + ') is removed from this Mac. It stays on the server.'),
+                        unfinished ? 'Cancel download' : 'Delete');
                 if (!ok) return;
             }
             await invoke('offline_action', { id: id, action: name });
@@ -528,14 +536,37 @@
         wake();
     }
 
+    var LANGS = { eng: 'English', hin: 'Hindi', spa: 'Spanish', fra: 'French', fre: 'French', deu: 'German', ger: 'German', ita: 'Italian',
+        por: 'Portuguese', jpn: 'Japanese', kor: 'Korean', zho: 'Chinese', chi: 'Chinese', ara: 'Arabic', rus: 'Russian', tam: 'Tamil',
+        tel: 'Telugu', mal: 'Malayalam', kan: 'Kannada', ben: 'Bengali', mar: 'Marathi', urd: 'Urdu', nld: 'Dutch', dut: 'Dutch', tur: 'Turkish',
+        pol: 'Polish', swe: 'Swedish', und: '' };
+    /** "eng" / "en" -> "English"; unknown codes as they are, in capitals. */
+    function langName(code) {
+        var c = String(code || '').toLowerCase();
+        if (!c) return '';
+        if (c in LANGS) return LANGS[c];
+        try {
+            var n = new Intl.DisplayNames(['en'], { type: 'language' }).of(c);
+            if (n && n.toLowerCase() !== c) return n;
+        } catch (_) { /* not a code Intl knows */ }
+        return c.toUpperCase();
+    }
+
     function trackMenu(anchor, type) {
         var list = P.tracks.filter(function (t) { return t.type === type; });
         var html = '<div class="label">' + (type === 'audio' ? 'Audio' : 'Subtitles') + '</div>';
         if (type === 'sub') html += '<button data-v="no"' + (list.some(function (t) { return t.selected; }) ? '' : ' class="on"') + '>Off</button>';
         if (!list.length && type === 'audio') html += '<button disabled>No audio tracks</button>';
         list.forEach(function (t, n) {
-            var name = t.title || [t.lang, t.codec].filter(Boolean).join(' · ') || (type === 'audio' ? 'Track ' : 'Subtitles ') + (n + 1);
-            if (t.lang && t.title && t.title.toLowerCase().indexOf(String(t.lang).toLowerCase()) < 0) name = t.lang.toUpperCase() + ' · ' + name;
+            var name;
+            if (t.external) {
+                // saved beside the video with the download ("Name.eng.srt"): mpv's title is the file name
+                name = (langName(t.lang) || 'Subtitles') + ' · Saved';
+            } else {
+                name = t.title || [langName(t.lang), t.codec].filter(Boolean).join(' · ') || (type === 'audio' ? 'Track ' : 'Subtitles ') + (n + 1);
+                if (t.lang && t.title && t.title.toLowerCase().indexOf(langName(t.lang).toLowerCase()) < 0 && t.title.toLowerCase().indexOf(String(t.lang).toLowerCase()) < 0) name = langName(t.lang) + ' · ' + name;
+            }
+            if (t.forced) name += ' · forced';
             html += '<button data-v="' + esc(t.id) + '"' + (t.selected ? ' class="on"' : '') + '>' + esc(name) + '</button>';
         });
         if (type === 'sub' && !list.length) html += '<button disabled>No subtitles in this file</button>';

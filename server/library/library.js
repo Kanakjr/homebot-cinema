@@ -513,6 +513,35 @@ class Library {
         };
     }
 
+    /** The library file for a Stremio video ("tt…", or "tt…" + season + episode), searching EVERY item with that IMDb id:
+     *  a show can sit in two rows (two folders matched separately), which getByImdb's single row would miss.
+     *  { item, file } with item as get() returns it, or null. A movie answers with its first file (the one Play uses). */
+    findVideo(imdbId, season = null, episode = null) {
+        const rows = this.raw.prepare('SELECT * FROM media_items WHERE imdb_id = ? ORDER BY matched DESC, id').all(imdbId);
+        for (const row of rows) {
+            const item = this.detail(row);
+            if (season == null) {
+                if (item.type === 'movie' && item.files[0]) return { item, file: item.files[0] };
+                continue;
+            }
+            if (item.type !== 'series') continue;
+            const s = item.seasons.find((x) => x.season === season);
+            const ep = s && s.episodes.find((e) => e.episode === episode);
+            if (ep && ep.files[0]) return { item, file: ep.files[0] };
+        }
+        return null;
+    }
+
+    /** { item, file } for the file the library holds at this path on disk (e.g. a finished download's), or null. */
+    fileByPath(p) {
+        const row = p ? this.raw.prepare('SELECT id, media_item_id FROM media_files WHERE path = ?').get(p) : null;
+        const item = row ? this.get(row.media_item_id) : null;
+        if (!item) return null;
+        const all = item.files || [...item.seasons.flatMap((s) => s.episodes.flatMap((e) => e.files)), ...(item.extras || [])];
+        const file = all.find((f) => f.id === row.id);
+        return file ? { item, file } : null;
+    }
+
     filePath(fileId) {
         const row = this.raw.prepare('SELECT path FROM media_files WHERE id = ?').get(fileId);
         return row ? row.path : null;

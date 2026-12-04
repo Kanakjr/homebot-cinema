@@ -771,6 +771,7 @@ fn main() {
             let win = builder.build()?;
             gamepad::start(app.handle());
             offline::pump(app.handle()); // downloads that were running when the app quit continue
+            offline::poll_soon(app.handle()); // and titles still waiting for the server are checked
             if let Some((public, local)) = ui.and_then(|u| u.home) {
                 home::spawn_watcher(app.handle().clone(), public, local);
             }

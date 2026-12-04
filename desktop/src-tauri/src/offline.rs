@@ -14,6 +14,13 @@
 //!   backoff for as long as the download is not paused, so sleep, captive portals and flaky Wi-Fi only delay it.
 //! - Sign-in: the Cloudflare Access cookie is read from the web view before each attempt (never logged). Without a
 //!   usable one the download stops as "sign in to continue" and starts again when the web UI next asks for the list.
+//! - Titles not on the server yet: the title page asks the server to get them (`POST /api/offline/fetch`, plugin
+//!   `offline`) and hands the app a "waiting" entry by video id (`tt123` or `tt123:1:2`). While any wait, the app asks
+//!   `GET /api/offline/videos?ids=` every minute ("On the server · 42%") and downloads each once it is in the library.
+//!   A server without that route (404) just keeps them waiting. Removing a waiting title only forgets it on this Mac.
+//! - Subtitles: when a download starts (and again once it finishes, if that failed), the app saves what
+//!   `/api/offline/subtitles/<file id>` offers beside the video as `<name>.<lang>.<ext>`, which mpv loads by itself.
+//!   A subtitle that fails never fails the video.
 //! - The bundled page `offline.html` lists and plays the downloads. Its `offline_*` commands are granted to the app's
 //!   own pages only (capabilities/default.json), never to the remote web UI.
 
@@ -35,10 +42,20 @@ const KEEP_FREE: u64 = 1 << 30;
 const PROGRESS_EVERY: Duration = Duration::from_millis(500);
 const SAVE_EVERY: Duration = Duration::from_secs(5);
 const MAX_POSTER_BYTES: usize = 4 << 20;
+/// How often the app asks the server about titles it is still getting.
+const POLL_EVERY: Duration = Duration::from_secs(60);
+/// Never ask more often than this, even when poked (every web UI page load pokes).
+const POLL_GAP: Duration = Duration::from_secs(5);
+/// A waiting title the server has not heard of for this long fails (removed there, or its search was lost).
+const GONE_AFTER: u64 = 10 * 60;
+const MAX_SUB_BYTES: usize = 5 << 20;
+const MAX_SUBS: usize = 8;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum State {
+    /// Not in the server's library yet: the server is getting it. The app checks every minute, then downloads it.
+    Waiting,
     Queued,
     Downloading,
     Paused,
@@ -51,8 +68,10 @@ pub enum State {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
-    /// "lf_<file id>", the same id the server uses for library streams
+    /// "lf_<file id>", the same id the server uses for library streams ("wv_<video id>" while waiting)
     pub id: String,
+    /// 0 while waiting for the server
+    #[serde(default)]
     pub file_id: u64,
     #[serde(default)]
     pub library_id: Option<u64>,
@@ -68,14 +87,18 @@ pub struct Item {
     #[serde(default)]
     pub imdb_id: Option<String>,
     /// The file's name on the server
+    #[serde(default)]
     pub name: String,
+    /// While waiting: the size of the release the server is getting, when known
+    #[serde(default)]
     pub size: u64,
     #[serde(default)]
     pub bytes: u64,
     pub state: State,
     #[serde(default)]
     pub error: Option<String>,
-    /// Relative to the videos folder
+    /// Relative to the videos folder ("" while waiting)
+    #[serde(default)]
     pub path: String,
     /// File name in the posters folder
     #[serde(default)]
@@ -96,6 +119,26 @@ pub struct Item {
     pub duration: f64,
     #[serde(default)]
     pub watched: bool,
+    /// "tt123" (movie) or "tt123:1:2" (episode): how title pages name it
+    #[serde(default)]
+    pub video_id: Option<String>,
+    /// Where a waiting title is ("On the server · 42%")
+    #[serde(default)]
+    pub note: Option<String>,
+    /// When the server last said it had never heard of this waiting title
+    #[serde(default)]
+    pub missing_since: Option<u64>,
+    /// Subtitle languages to save (3-letter codes)
+    #[serde(default)]
+    pub sub_langs: Vec<String>,
+    /// Subtitles when playing: a language to turn on, "off", or none (mpv's own choice)
+    #[serde(default)]
+    pub sub_pick: Option<String>,
+    /// Saved subtitle files, relative to the videos folder
+    #[serde(default)]
+    pub subs: Vec<String>,
+    #[serde(default)]
+    pub subs_done: bool,
 }
 
 pub struct Offline {
@@ -106,6 +149,11 @@ pub struct Offline {
     meta: PathBuf,
     last_progress: Mutex<Option<Instant>>,
     caffeinate: Mutex<Option<std::process::Child>>,
+    /// The waiting-titles poller runs / was asked to check now.
+    polling: AtomicBool,
+    poke: AtomicBool,
+    /// Downloads whose subtitles are being fetched right now.
+    subs_busy: Mutex<std::collections::HashSet<String>>,
 }
 
 fn now() -> u64 {
@@ -254,17 +302,27 @@ impl Offline {
             Ok(d) if !d.is_empty() => PathBuf::from(d),
             _ => app.path().video_dir().map(|d| d.join("HomeBot Cinema")).unwrap_or_else(|_| meta.join("videos")),
         };
-        let mut items: Vec<Item> = std::fs::read_to_string(meta.join("library.json"))
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
+        let file = meta.join("library.json");
+        let mut items: Vec<Item> = match std::fs::read_to_string(&file) {
+            Ok(t) => serde_json::from_str(&t).unwrap_or_else(|e| {
+                // never overwrite a list this build cannot read (a newer build wrote it): keep it aside
+                let aside = meta.join(format!("library.unreadable-{}.json", now()));
+                eprintln!("[offline] library.json unreadable ({e}); kept as {}", aside.display());
+                let _ = std::fs::rename(&file, &aside);
+                Vec::new()
+            }),
+            Err(_) => Vec::new(),
+        };
         // A download running when the app quit resumes; a finished file removed in Finder leaves the list.
         items.retain(|it| it.state != State::Done || videos.join(&it.path).exists());
         for it in items.iter_mut() {
             if it.state == State::Downloading {
                 it.state = State::Queued;
             }
-            if it.state != State::Done {
+            if it.video_id.is_none() {
+                it.video_id = video_id_of(it.imdb_id.as_deref(), &it.kind, it.season, it.episode);
+            }
+            if it.state != State::Done && it.file_id != 0 {
                 it.bytes = std::fs::metadata(part_path(&videos.join(&it.path))).map(|m| m.len()).unwrap_or(0);
             }
         }
@@ -276,6 +334,9 @@ impl Offline {
             meta,
             last_progress: Mutex::new(None),
             caffeinate: Mutex::new(None),
+            polling: AtomicBool::new(false),
+            poke: AtomicBool::new(false),
+            subs_busy: Mutex::new(Default::default()),
         }
     }
 
@@ -321,7 +382,10 @@ fn summary(items: &[Item]) -> Value {
     Value::Array(
         items
             .iter()
-            .map(|i| json!({ "id": i.id, "state": i.state, "bytes": i.bytes, "size": i.size, "error": i.error }))
+            .map(|i| {
+                json!({ "id": i.id, "state": i.state, "bytes": i.bytes, "size": i.size, "error": i.error,
+                        "fileId": i.file_id, "videoId": i.video_id, "note": i.note })
+            })
             .collect(),
     )
 }
@@ -368,6 +432,44 @@ fn poster_url_ok(u: &str) -> bool {
     }
 }
 
+/// "tt123" (movie) or "tt123:1:2" (episode).
+pub fn video_id_ok(s: &str) -> bool {
+    let digits = |p: &str, max: usize| !p.is_empty() && p.len() <= max && p.chars().all(|c| c.is_ascii_digit());
+    let parts: Vec<&str> = s.split(':').collect();
+    let imdb = parts[0];
+    imdb.len() > 2
+        && imdb.starts_with("tt")
+        && digits(&imdb[2..], 10)
+        && (parts.len() == 1 || (parts.len() == 3 && digits(parts[1], 4) && digits(parts[2], 5)))
+}
+
+/// The video id of a library file, from its IMDb id and episode.
+pub fn video_id_of(imdb: Option<&str>, kind: &str, season: Option<i64>, episode: Option<i64>) -> Option<String> {
+    let imdb = imdb?;
+    if kind == "series" {
+        Some(format!("{imdb}:{}:{}", season?, episode?))
+    } else {
+        Some(imdb.to_string())
+    }
+}
+
+fn lang_ok(s: &str) -> bool {
+    (2..=3).contains(&s.len()) && s.chars().all(|c| c.is_ascii_lowercase())
+}
+
+/// `subLangs` (at most 4 language codes, no repeats) and `subPick` (a code or "off") from the page.
+pub fn subs_from_page(v: &Value) -> (Vec<String>, Option<String>) {
+    let mut langs: Vec<String> = Vec::new();
+    for l in v.get("subLangs").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]) {
+        let Some(code) = l.as_str().map(|s| s.trim().to_ascii_lowercase()) else { continue };
+        if lang_ok(&code) && !langs.contains(&code) && langs.len() < 4 {
+            langs.push(code);
+        }
+    }
+    let pick = v.get("subPick").and_then(Value::as_str).map(|s| s.trim().to_ascii_lowercase()).filter(|s| s == "off" || lang_ok(s));
+    (langs, pick)
+}
+
 /// One entry from the web UI -> a new item, or why it is refused.
 pub fn item_from_page(v: &Value, path_taken: &dyn Fn(&str) -> bool) -> Result<Item, String> {
     let file_id = v.get("fileId").and_then(Value::as_u64).filter(|n| *n > 0).ok_or("fileId must be a positive number")?;
@@ -388,6 +490,8 @@ pub fn item_from_page(v: &Value, path_taken: &dyn Fn(&str) -> bool) -> Result<It
         let (dir, file) = path.rsplit_once('/').unwrap_or(("", &path));
         path = format!("{dir}/{file_id} {file}");
     }
+    let video_id = str_field(v, "videoId", 40).filter(|s| video_id_ok(s)).or_else(|| video_id_of(imdb_id.as_deref(), kind, season, episode));
+    let (sub_langs, sub_pick) = subs_from_page(v);
     Ok(Item {
         id: format!("lf_{file_id}"),
         file_id,
@@ -413,7 +517,99 @@ pub fn item_from_page(v: &Value, path_taken: &dyn Fn(&str) -> bool) -> Result<It
         position: 0.0,
         duration: 0.0,
         watched: false,
+        video_id,
+        note: None,
+        missing_since: None,
+        sub_langs,
+        sub_pick,
+        subs: Vec::new(),
+        subs_done: false,
     })
+}
+
+/// A title the server is getting first (`server: true`): it waits under its video id until it is in the library.
+pub fn waiting_from_page(v: &Value) -> Result<Item, String> {
+    let video_id = str_field(v, "videoId", 40).filter(|s| video_id_ok(s)).ok_or("videoId must look like tt123 or tt123:1:2")?;
+    let parts: Vec<&str> = video_id.split(':').collect();
+    let season = parts.get(1).and_then(|s| s.parse::<i64>().ok());
+    let episode = parts.get(2).and_then(|s| s.parse::<i64>().ok());
+    let title = str_field(v, "title", 300).ok_or("title is missing")?;
+    let (sub_langs, sub_pick) = subs_from_page(v);
+    Ok(Item {
+        id: format!("wv_{}", video_id.replace(':', "_")),
+        file_id: 0,
+        library_id: None,
+        kind: if season.is_some() { "series" } else { "movie" }.into(),
+        title,
+        year: int_field(v, "year").filter(|n| (1800..3000).contains(n)),
+        season,
+        episode,
+        imdb_id: Some(parts[0].to_string()),
+        name: String::new(),
+        size: v.get("size").and_then(Value::as_u64).unwrap_or(0),
+        bytes: 0,
+        state: State::Waiting,
+        error: None,
+        path: String::new(),
+        poster: None,
+        poster_url: str_field(v, "poster", 2048).filter(|u| poster_url_ok(u)),
+        resolution: None,
+        codec: None,
+        added_at: now(),
+        done_at: None,
+        position: 0.0,
+        duration: 0.0,
+        watched: false,
+        video_id: Some(video_id),
+        note: Some("Asking the server…".into()),
+        missing_since: None,
+        sub_langs,
+        sub_pick,
+        subs: Vec::new(),
+        subs_done: false,
+    })
+}
+
+/// Put a library item in the list, in place of the same video waiting for the server (keeping its place, poster and
+/// subtitle choice). false = that file is on the list already (a waiting twin is dropped).
+pub fn place(items: &mut Vec<Item>, it: Item) -> bool {
+    let waiting = it.video_id.as_ref().and_then(|v| items.iter().position(|i| i.file_id == 0 && i.video_id.as_ref() == Some(v)));
+    if items.iter().any(|i| i.id == it.id) {
+        if let Some(p) = waiting {
+            items.remove(p);
+        }
+        return false;
+    }
+    match waiting {
+        Some(p) => {
+            let old = std::mem::replace(&mut items[p], it);
+            let new = &mut items[p];
+            if new.sub_langs.is_empty() {
+                new.sub_langs = old.sub_langs;
+            }
+            if new.sub_pick.is_none() {
+                new.sub_pick = old.sub_pick;
+            }
+            if new.poster.is_none() {
+                new.poster = old.poster;
+            }
+            if new.poster_url.is_none() {
+                new.poster_url = old.poster_url;
+            }
+            new.added_at = old.added_at;
+        }
+        None => items.push(it),
+    }
+    true
+}
+
+/// Asking again retries one that stopped.
+fn retry(it: &mut Item) {
+    if matches!(it.state, State::Failed | State::Signin | State::Paused) {
+        it.state = if it.file_id == 0 { State::Waiting } else { State::Queued };
+        it.error = None;
+        it.missing_since = None;
+    }
 }
 
 /// shell_ipc `offline-add` { items: [...] } from the web UI.
@@ -424,23 +620,38 @@ pub fn add_from_page(app: &AppHandle, arg: Option<&Value>) {
     {
         let mut items = off.items.lock().unwrap();
         for e in entries.iter().take(500) {
+            if e.get("server").and_then(Value::as_bool) == Some(true) {
+                let vid = str_field(e, "videoId", 40);
+                if let Some(existing) = vid.as_deref().and_then(|v| items.iter_mut().find(|i| i.video_id.as_deref() == Some(v))) {
+                    retry(existing);
+                    continue;
+                }
+                match waiting_from_page(e) {
+                    Ok(it) => {
+                        eprintln!("[offline] waiting for the server: {}", it.id);
+                        if let Some(u) = &it.poster_url {
+                            posters.push((it.id.clone(), u.clone()));
+                        }
+                        items.push(it);
+                    }
+                    Err(err) => eprintln!("[offline] refused an entry: {err}"),
+                }
+                continue;
+            }
             let id = e.get("fileId").and_then(Value::as_u64).map(|n| format!("lf_{n}"));
             if let Some(existing) = id.as_deref().and_then(|id| items.iter_mut().find(|i| i.id == id)) {
-                // asking again retries one that stopped
-                if matches!(existing.state, State::Failed | State::Signin | State::Paused) {
-                    existing.state = State::Queued;
-                    existing.error = None;
-                }
+                retry(existing);
                 continue;
             }
             let taken = |p: &str| items.iter().any(|i| i.path == p);
             match item_from_page(e, &taken) {
                 Ok(it) => {
                     eprintln!("[offline] queued {} ({})", it.id, human(it.size));
-                    if let Some(u) = &it.poster_url {
-                        posters.push((it.id.clone(), u.clone()));
+                    let (id, url) = (it.id.clone(), it.poster_url.clone());
+                    place(&mut items, it);
+                    if let Some(u) = url.filter(|_| items.iter().any(|i| i.id == id && i.poster.is_none())) {
+                        posters.push((id, u));
                     }
-                    items.push(it);
                 }
                 Err(err) => eprintln!("[offline] refused an entry: {err}"),
             }
@@ -449,6 +660,7 @@ pub fn add_from_page(app: &AppHandle, arg: Option<&Value>) {
     off.save();
     emit(app, false);
     pump(app);
+    poll_soon(app);
     for (id, url) in posters {
         let app = app.clone();
         tauri::async_runtime::spawn(async move { fetch_poster(&app, &id, &url).await });
@@ -480,6 +692,363 @@ pub fn sync_from_page(app: &AppHandle) {
         pump(app);
     }
     emit(app, false);
+    poll_soon(app);
+    // subtitles that could not be fetched before (or downloads from before the app saved any)
+    let finished: Vec<String> = off.items.lock().unwrap().iter().filter(|i| i.state == State::Done && !i.subs_done).map(|i| i.id.clone()).collect();
+    for id in finished {
+        spawn_subs(app, &id);
+    }
+}
+
+// ---- titles the server is still getting ----------------------------------------------------------------------------
+
+const SIGNIN_NOTE: &str = "Waiting for a sign-in: open Cinema in this app";
+
+/// What an answer to `/api/offline/videos` means.
+#[derive(Debug, PartialEq)]
+pub enum Poll {
+    Read,
+    Signin,
+    /// No such route (an older server, or the plugin is off there): keep waiting.
+    Unsupported,
+    Retry(String),
+}
+
+pub fn poll_verdict(status: u16, content_type: Option<&str>) -> Poll {
+    let html = content_type.map_or(false, |t| t.to_ascii_lowercase().starts_with("text/html"));
+    let json = content_type.map_or(false, |t| t.to_ascii_lowercase().starts_with("application/json"));
+    match status {
+        300..=399 | 401 | 403 => Poll::Signin,
+        404 => Poll::Unsupported,
+        _ if html => Poll::Signin,
+        200 if json => Poll::Read,
+        200 => Poll::Retry("The server sent an odd answer".into()),
+        s => Poll::Retry(format!("The server answered {s}")),
+    }
+}
+
+/// Bring waiting items up to date with the server's answer (`{ "<video id>": { state, ... } }`). Returns the ids of
+/// the downloads that replaced waiting items (in the library now).
+pub fn apply_poll(items: &mut Vec<Item>, videos: &Value, at: u64) -> Vec<String> {
+    let mut queued = Vec::new();
+    let waiting: Vec<(String, String)> = items
+        .iter()
+        .filter(|i| i.state == State::Waiting && i.file_id == 0)
+        .filter_map(|i| Some((i.id.clone(), i.video_id.clone()?)))
+        .collect();
+    for (id, vid) in waiting {
+        let st = videos.get(&vid).cloned().unwrap_or(Value::Null);
+        let state = st.get("state").and_then(Value::as_str).unwrap_or("none");
+        if let (true, Some(entry)) = (state == "library", st.get("entry").filter(|e| e.is_object())) {
+            let mut e = entry.clone();
+            e["videoId"] = json!(vid);
+            let built = {
+                let taken = |p: &str| items.iter().any(|i| i.path == p);
+                item_from_page(&e, &taken)
+            };
+            match built {
+                Ok(it) => {
+                    let new_id = it.id.clone();
+                    if place(items, it) {
+                        queued.push(new_id);
+                    }
+                }
+                Err(err) => {
+                    if let Some(it) = items.iter_mut().find(|i| i.id == id) {
+                        it.state = State::Failed;
+                        it.note = None;
+                        it.error = Some(format!("The server's answer could not be used: {err}"));
+                    }
+                }
+            }
+            continue;
+        }
+        let Some(it) = items.iter_mut().find(|i| i.id == id) else { continue };
+        match state {
+            "server" => {
+                it.missing_since = None;
+                let progress = st.get("progress").and_then(Value::as_f64).unwrap_or(0.0).clamp(0.0, 1.0);
+                it.note = Some(match st.get("status").and_then(Value::as_str).unwrap_or("") {
+                    "paused" => "On the server · paused there".into(),
+                    "importing" => "On the server · adding it to the library".into(),
+                    _ => format!("On the server · {}%", (progress * 100.0).floor() as u32),
+                });
+                if let Some(size) = st.get("size").and_then(Value::as_u64).filter(|n| *n > 0) {
+                    it.size = size;
+                }
+            }
+            "searching" => {
+                it.missing_since = None;
+                it.note = Some("The server is looking for a release".into());
+            }
+            "failed" => {
+                it.state = State::Failed;
+                it.note = None;
+                it.error = Some(
+                    st.get("error")
+                        .and_then(Value::as_str)
+                        .map(|s| s.chars().take(300).collect())
+                        .unwrap_or_else(|| "The server could not get this".into()),
+                );
+            }
+            _ => {
+                it.note = Some("Waiting for the server".into());
+                let since = *it.missing_since.get_or_insert(at);
+                if at.saturating_sub(since) > GONE_AFTER {
+                    it.state = State::Failed;
+                    it.note = None;
+                    it.missing_since = None;
+                    it.error = Some("The server no longer has this: download it again from the title's page".into());
+                }
+            }
+        }
+    }
+    queued
+}
+
+fn any_waiting(off: &Offline) -> bool {
+    off.items.lock().unwrap().iter().any(|i| i.state == State::Waiting)
+}
+
+/// Check the waiting titles now, then every minute while any wait (one poller at a time).
+pub fn poll_soon(app: &AppHandle) {
+    let off = store(app);
+    off.poke.store(true, Ordering::SeqCst);
+    if !any_waiting(&off) || off.polling.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let off = store(&app);
+        loop {
+            off.poke.store(false, Ordering::SeqCst);
+            poll_once(&app).await;
+            // a minute, or less when poked (but never right away again)
+            let mut waited = Duration::ZERO;
+            while any_waiting(&off) && waited < POLL_EVERY && (waited < POLL_GAP || !off.poke.load(Ordering::SeqCst)) {
+                sleep(Duration::from_secs(1)).await;
+                waited += Duration::from_secs(1);
+            }
+            if !any_waiting(&off) {
+                off.polling.store(false, Ordering::SeqCst);
+                // one added meanwhile, and no other poller took it: go on
+                if any_waiting(&off) && !off.polling.swap(true, Ordering::SeqCst) {
+                    continue;
+                }
+                return;
+            }
+        }
+    });
+}
+
+/// `{ "<video id>": state }` from the server, or the note to show on the waiting items.
+async fn ask_videos(origin: &Url, token: Option<&str>, ids: &[String]) -> Result<Value, String> {
+    let mut url = origin.join("/api/offline/videos").map_err(|e| e.to_string())?;
+    url.query_pairs_mut().append_pair("ids", &ids.join(","));
+    let mut req = client().get(url).header(reqwest::header::ACCEPT, "application/json");
+    if let Some(t) = token {
+        req = req.header(reqwest::header::COOKIE, format!("CF_Authorization={t}"));
+    } else if origin.scheme() == "https" {
+        return Err(SIGNIN_NOTE.into());
+    }
+    let again = |msg: &str| format!("{msg}: checking again in a minute");
+    let resp = req.send().await.map_err(|e| again(&net_error(&e)))?;
+    let ct = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(String::from);
+    match poll_verdict(resp.status().as_u16(), ct.as_deref()) {
+        Poll::Read => {}
+        Poll::Signin => return Err(SIGNIN_NOTE.into()),
+        Poll::Unsupported => return Err("Waiting: the server needs an update for this".into()),
+        Poll::Retry(msg) => return Err(again(&msg)),
+    }
+    if resp.content_length().map_or(false, |n| n > 1 << 20) {
+        return Err(again("The server sent an odd answer"));
+    }
+    let body = resp.bytes().await.map_err(|e| again(&net_error(&e)))?;
+    let v: Value = serde_json::from_slice(&body).map_err(|_| again("The server sent an odd answer"))?;
+    Ok(v.get("videos").cloned().unwrap_or(Value::Null))
+}
+
+async fn poll_once(app: &AppHandle) {
+    let off = store(app);
+    let mut ids: Vec<String> = off.items.lock().unwrap().iter().filter(|i| i.state == State::Waiting).filter_map(|i| i.video_id.clone()).collect();
+    ids.sort();
+    ids.dedup();
+    ids.truncate(200);
+    if ids.is_empty() {
+        return;
+    }
+    let app2 = app.clone();
+    let ep = tauri::async_runtime::spawn_blocking(move || endpoint(&app2)).await.ok().flatten();
+    let answer = match &ep {
+        None => Err("No server is set up in this app".to_string()),
+        Some((origin, token)) => ask_videos(origin, token.as_deref(), &ids).await,
+    };
+    let mut posters = Vec::new();
+    {
+        let mut items = off.items.lock().unwrap();
+        match answer {
+            Ok(videos) => {
+                for id in apply_poll(&mut items, &videos, now()) {
+                    eprintln!("[offline] {id}: in the server's library now");
+                    if let Some(it) = items.iter().find(|i| i.id == id && i.poster.is_none()) {
+                        if let Some(u) = &it.poster_url {
+                            posters.push((id.clone(), u.clone()));
+                        }
+                    }
+                }
+            }
+            Err(note) => {
+                for it in items.iter_mut().filter(|i| i.state == State::Waiting) {
+                    it.note = Some(note.clone());
+                }
+            }
+        }
+    }
+    off.save();
+    emit(app, false);
+    pump(app);
+    for (id, url) in posters {
+        fetch_poster(app, &id, &url).await;
+    }
+}
+
+// ---- subtitles -----------------------------------------------------------------------------------------------------
+
+/// The extension a subtitle file needs, from its first bytes; None for what is not one (an HTML page, nothing).
+pub fn sub_ext(bytes: &[u8]) -> Option<&'static str> {
+    let head = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]);
+    let t = head.trim_start_matches('\u{feff}').trim_start();
+    let lower = t.to_ascii_lowercase();
+    if t.is_empty() || lower.starts_with("<!doctype") || lower.starts_with("<html") {
+        None
+    } else if t.starts_with("WEBVTT") {
+        Some("vtt")
+    } else if lower.contains("[script info]") {
+        Some("ass")
+    } else {
+        Some("srt")
+    }
+}
+
+/// A subtitle's file name beside the video `video_name`: "Name.eng.srt" ("Name.srt" without a language), none of `taken`.
+pub fn sub_name(video_name: &str, lang: Option<&str>, ext: &str, taken: &[String]) -> String {
+    let stem = video_name.rsplit_once('.').map_or(video_name, |(s, _)| s);
+    let base = match lang {
+        Some(l) => format!("{stem}.{l}"),
+        None => stem.to_string(),
+    };
+    let mut name = format!("{base}.{ext}");
+    let mut n = 2;
+    while taken.contains(&name) {
+        name = format!("{base}.{n}.{ext}");
+        n += 1;
+    }
+    name
+}
+
+/// Save a download's subtitles in the background, unless done already or under way.
+fn spawn_subs(app: &AppHandle, id: &str) {
+    let off = store(app);
+    if !off.get(id).map_or(false, |i| !i.subs_done && i.file_id != 0) || !off.subs_busy.lock().unwrap().insert(id.to_string()) {
+        return;
+    }
+    let (app, id) = (app.clone(), id.to_string());
+    tauri::async_runtime::spawn(async move {
+        save_subs(&app, &id).await;
+        store(&app).subs_busy.lock().unwrap().remove(&id);
+    });
+}
+
+/// Fetch the subtitles the server offers for a download and save them beside it. Never fails the download: what
+/// could not be fetched is tried again later (`subs_done` stays false).
+async fn save_subs(app: &AppHandle, id: &str) {
+    let off = store(app);
+    let Some(item) = off.get(id) else { return };
+    let app2 = app.clone();
+    let Some((origin, token)) = tauri::async_runtime::spawn_blocking(move || endpoint(&app2)).await.ok().flatten() else { return };
+    if token.is_none() && origin.scheme() == "https" {
+        return;
+    }
+    let langs = if item.sub_langs.is_empty() { "eng".to_string() } else { item.sub_langs.join(",") };
+    let request = |path: String| {
+        let mut url = origin.join(&path).ok()?;
+        url.query_pairs_mut().append_pair("langs", &langs);
+        let mut req = client().get(url);
+        if let Some(t) = &token {
+            req = req.header(reqwest::header::COOKIE, format!("CF_Authorization={t}"));
+        }
+        Some(req)
+    };
+    let fetch = |path: String, max: usize| {
+        let req = request(path);
+        async move {
+            let resp = req?.send().await.ok()?;
+            let ok = resp.status().as_u16() == 200 && resp.content_length().map_or(true, |n| n as usize <= max);
+            let is_html = resp.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map_or(false, |t| t.starts_with("text/html"));
+            if !ok || is_html {
+                return None;
+            }
+            let bytes = resp.bytes().await.ok()?;
+            (bytes.len() <= max).then_some(bytes)
+        }
+    };
+    let Some(body) = fetch(format!("/api/offline/subtitles/{}", item.file_id), 1 << 20).await else { return };
+    let Ok(list) = serde_json::from_slice::<Value>(&body) else { return };
+    let wanted: Vec<(String, Option<String>)> = list
+        .get("subtitles")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(|s| {
+            let key = s.get("key")?.as_str()?;
+            let key_ok = key.len() == 24 && key.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase());
+            key_ok.then(|| (key.to_string(), s.get("lang").and_then(Value::as_str).filter(|l| lang_ok(l)).map(String::from)))
+        })
+        .take(MAX_SUBS)
+        .collect();
+    // start again from nothing: what an earlier, incomplete try saved is fetched anew
+    for p in &item.subs {
+        let _ = std::fs::remove_file(off.videos.join(p));
+    }
+    let (rel_dir, video_name) = item.path.rsplit_once('/').unwrap_or(("", &item.path));
+    let dir = off.videos.join(rel_dir);
+    let mut saved: Vec<String> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
+    let mut complete = true;
+    if !wanted.is_empty() && std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    for (key, lang) in wanted {
+        let Some(bytes) = fetch(format!("/api/offline/subtitles/{}/{key}", item.file_id), MAX_SUB_BYTES).await else {
+            complete = false;
+            continue;
+        };
+        let Some(ext) = sub_ext(&bytes) else { continue };
+        let name = sub_name(video_name, lang.as_deref(), ext, &names);
+        let tmp = dir.join(format!(".{name}.tmp"));
+        if std::fs::write(&tmp, &bytes).is_err() || std::fs::rename(&tmp, dir.join(&name)).is_err() {
+            let _ = std::fs::remove_file(&tmp);
+            complete = false;
+            continue;
+        }
+        saved.push(if rel_dir.is_empty() { name.clone() } else { format!("{rel_dir}/{name}") });
+        names.push(name);
+    }
+    let kept = off.update(id, |i| {
+        i.subs = saved.clone();
+        i.subs_done = complete;
+    });
+    if kept.is_none() {
+        // removed meanwhile
+        for p in &saved {
+            let _ = std::fs::remove_file(off.videos.join(p));
+        }
+        prune_dirs(&off.videos, Some(&dir));
+        return;
+    }
+    eprintln!("[offline] {id}: {} subtitle file(s) saved{}", saved.len(), if complete { "" } else { ", some failed" });
+    off.save();
 }
 
 // ---- downloading ---------------------------------------------------------------------------------------------------
@@ -585,12 +1154,17 @@ fn endpoint(app: &AppHandle) -> Option<(Url, Option<String>)> {
 
 async fn run(app: &AppHandle, id: &str, stop: &AtomicBool) {
     let mut failures = 0u32;
+    // the subtitles first (small, and saved even if the connection drops later)
+    spawn_subs(app, id);
     loop {
         if stop.load(Ordering::SeqCst) {
             return;
         }
         match attempt(app, id, stop).await {
-            Ok(()) => return,
+            Ok(()) => {
+                spawn_subs(app, id);
+                return;
+            }
             Err(Stop::Stopped) => return,
             Err(Stop::Signin) => {
                 eprintln!("[offline] {id}: sign-in needed");
@@ -634,6 +1208,9 @@ async fn sleep(d: Duration) {
 async fn attempt(app: &AppHandle, id: &str, stop: &AtomicBool) -> Result<(), Stop> {
     let off = store(app);
     let item = off.get(id).ok_or(Stop::Stopped)?;
+    if item.file_id == 0 || item.path.is_empty() {
+        return Err(Stop::Fatal("Not in the server's library yet".into()));
+    }
     let target = off.videos.join(&item.path);
     let part = part_path(&target);
     let dir = target.parent().ok_or_else(|| Stop::Fatal("bad path".into()))?.to_path_buf();
@@ -779,10 +1356,14 @@ fn net_error(e: &reqwest::Error) -> String {
 async fn fetch_poster(app: &AppHandle, id: &str, url: &str) {
     let off = store(app);
     let Some(item) = off.get(id) else { return };
-    let key = item.library_id.map(|l| format!("item-{l}")).unwrap_or_else(|| id.to_string());
+    let key = item
+        .library_id
+        .map(|l| format!("item-{l}"))
+        .or_else(|| item.imdb_id.as_ref().map(|i| format!("imdb-{i}")))
+        .unwrap_or_else(|| id.to_string());
     // another episode of the same show already has it
-    let prefix = format!("{key}.");
-    let existing = off.items.lock().unwrap().iter().find_map(|i| i.poster.clone().filter(|p| p.starts_with(&prefix)));
+    let same = |i: &Item| (item.library_id.is_some() && i.library_id == item.library_id) || (item.imdb_id.is_some() && i.imdb_id == item.imdb_id);
+    let existing = off.items.lock().unwrap().iter().find_map(|i| i.poster.clone().filter(|_| same(i)));
     if let Some(p) = existing {
         off.update(id, |i| i.poster = Some(p));
         off.save();
@@ -854,6 +1435,15 @@ fn remove(app: &AppHandle, id: &str) {
         pos.map(|p| items.remove(p))
     };
     let Some(it) = removed else { return };
+    for s in &it.subs {
+        let _ = std::fs::remove_file(off.videos.join(s));
+    }
+    if it.path.is_empty() {
+        eprintln!("[offline] {id}: removed (it was waiting for the server)");
+        off.save();
+        emit(app, false);
+        return;
+    }
     let target = off.videos.join(&it.path);
     let part = part_path(&target);
     // the running download may still write the .part for a moment: try again shortly
@@ -906,12 +1496,7 @@ pub async fn offline_action(app: AppHandle, id: String, action: String) -> Resul
             stop_running(&off, &id);
         }
         "resume" => {
-            off.update(&id, |i| {
-                if matches!(i.state, State::Paused | State::Failed | State::Signin) {
-                    i.state = State::Queued;
-                    i.error = None;
-                }
-            });
+            off.update(&id, retry);
         }
         "remove" => {
             remove(&app, &id);
@@ -936,6 +1521,7 @@ pub async fn offline_action(app: AppHandle, id: String, action: String) -> Resul
     off.save();
     emit(&app, false);
     pump(&app);
+    poll_soon(&app);
     Ok(())
 }
 
@@ -953,6 +1539,21 @@ pub fn resume_at(position: f64, duration: f64, watched: bool) -> u64 {
     } else {
         position as u64
     }
+}
+
+/// mpv options for this one file (`loadfile ... -1 <options>`, reset at the next file): where to start, and the
+/// subtitles the profile wants (a language turns its track on, saved or in the file; "off" turns them off).
+pub fn file_options(start: u64, sub_pick: Option<&str>) -> String {
+    let mut o = Vec::new();
+    if start > 0 {
+        o.push(format!("start=+{start}"));
+    }
+    match sub_pick {
+        Some("off") => o.push("sid=no".into()),
+        Some(l) if lang_ok(l) => o.push(format!("slang={l}")),
+        _ => {}
+    }
+    o.join(",")
 }
 
 /// Play a finished download in mpv (the path never comes from the page). `async`: libmpv calls stay off the main
@@ -973,9 +1574,10 @@ pub async fn offline_play(app: AppHandle, id: String) -> Result<Value, String> {
     let _ = m.set_property("http-header-fields", "");
     let start = resume_at(item.position, item.duration, item.watched);
     let mut cmd = vec!["loadfile".to_string(), path.to_string_lossy().into_owned(), "replace".into()];
-    if start > 0 {
+    let opts = file_options(start, item.sub_pick.as_deref());
+    if !opts.is_empty() {
         cmd.push("-1".into());
-        cmd.push(format!("start=+{start}"));
+        cmd.push(opts);
     }
     m.command(&cmd)?;
     eprintln!("[offline] {id}: playing{}", if start > 0 { format!(" from {start} s") } else { String::new() });
@@ -1109,6 +1711,170 @@ mod tests {
         assert_eq!(backoff(5), 32);
         assert_eq!(backoff(6), 60);
         assert_eq!(backoff(40), 60);
+    }
+
+    #[test]
+    fn video_ids() {
+        assert!(video_id_ok("tt0903747"));
+        assert!(video_id_ok("tt0903747:1:2"));
+        assert!(!video_id_ok("tt0903747:1"));
+        assert!(!video_id_ok("tt:1:2"));
+        assert!(!video_id_ok("tt12/../x"));
+        assert!(!video_id_ok("kitsu:1"));
+        assert_eq!(video_id_of(Some("tt1"), "series", Some(1), Some(2)).as_deref(), Some("tt1:1:2"));
+        assert_eq!(video_id_of(Some("tt1"), "series", Some(1), None), None);
+        assert_eq!(video_id_of(Some("tt1"), "movie", None, None).as_deref(), Some("tt1"));
+        assert_eq!(video_id_of(None, "movie", None, None), None);
+    }
+
+    #[test]
+    fn subtitle_choices_from_the_page() {
+        let (langs, pick) = subs_from_page(&json!({ "subLangs": ["hin", "ENG", "eng", "../x", "e", 5, "spa", "fra", "deu"], "subPick": "hin" }));
+        assert_eq!(langs, vec!["hin", "eng", "spa", "fra"]);
+        assert_eq!(pick.as_deref(), Some("hin"));
+        assert_eq!(subs_from_page(&json!({ "subPick": "off" })).1.as_deref(), Some("off"));
+        assert_eq!(subs_from_page(&json!({ "subPick": "<b>" })), (vec![], None));
+    }
+
+    fn waiting(vid: &str) -> Item {
+        waiting_from_page(&json!({ "server": true, "videoId": vid, "title": "Dark", "year": 2017, "subLangs": ["hin", "eng"], "subPick": "hin",
+                                   "poster": "https://images.example.org/p.jpg" }))
+        .unwrap()
+    }
+
+    #[test]
+    fn waiting_entries() {
+        let w = waiting("tt5753856:1:2");
+        assert_eq!(w.id, "wv_tt5753856_1_2");
+        assert_eq!((w.state, w.file_id, w.kind.as_str(), w.season, w.episode), (State::Waiting, 0, "series", Some(1), Some(2)));
+        assert_eq!(w.imdb_id.as_deref(), Some("tt5753856"));
+        assert_eq!(w.path, "");
+        let m = waiting_from_page(&json!({ "videoId": "tt1375666", "title": "Inception" })).unwrap();
+        assert_eq!((m.kind.as_str(), m.season), ("movie", None));
+        assert!(waiting_from_page(&json!({ "videoId": "tt1:1", "title": "x" })).is_err());
+        assert!(waiting_from_page(&json!({ "videoId": "tt1" })).is_err());
+    }
+
+    fn library_entry(file_id: u64) -> Value {
+        json!({ "fileId": file_id, "size": 1000, "type": "series", "title": "Dark", "name": "Dark.S01E02.mkv", "season": 1, "episode": 2,
+                "imdbId": "tt5753856", "libraryId": 7 })
+    }
+
+    #[test]
+    fn a_library_file_takes_the_place_of_its_waiting_twin() {
+        let none = |_: &str| false;
+        let mut items = vec![waiting("tt5753856:1:1"), waiting("tt5753856:1:2"), waiting("tt5753856:1:3")];
+        items[1].poster = Some("imdb-tt5753856.jpg".into());
+        items[1].added_at = 5;
+        let lf = item_from_page(&library_entry(42), &none).unwrap();
+        assert_eq!(lf.video_id.as_deref(), Some("tt5753856:1:2"), "worked out from the IMDb id and episode");
+        assert!(place(&mut items, lf));
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[1].id, "lf_42");
+        assert_eq!(items[1].state, State::Queued);
+        assert_eq!(items[1].sub_langs, vec!["hin", "eng"], "the subtitle choice made on the title page stays");
+        assert_eq!(items[1].sub_pick.as_deref(), Some("hin"));
+        assert_eq!(items[1].poster.as_deref(), Some("imdb-tt5753856.jpg"));
+        assert_eq!(items[1].added_at, 5);
+        // the same file again: nothing new
+        assert!(!place(&mut items, item_from_page(&library_entry(42), &none).unwrap()));
+        assert_eq!(items.len(), 3);
+        // already on the list, and a waiting twin turns up: the twin goes
+        items.push(waiting("tt5753856:1:2"));
+        assert!(!place(&mut items, item_from_page(&library_entry(42), &none).unwrap()));
+        assert_eq!(items.iter().filter(|i| i.video_id.as_deref() == Some("tt5753856:1:2")).count(), 1);
+    }
+
+    #[test]
+    fn server_answers_move_waiting_titles_along() {
+        let mut items = vec![waiting("tt1:1:1"), waiting("tt1:1:2"), waiting("tt1:1:3"), waiting("tt1:1:4"), waiting("tt1:1:5"), waiting("tt1:1:6")];
+        let mut entry = library_entry(9);
+        entry["imdbId"] = json!("tt1");
+        entry["episode"] = json!(1);
+        entry["name"] = json!("Dark.S01E01.mkv");
+        let answer = json!({
+            "tt1:1:1": { "state": "library", "entry": entry },
+            "tt1:1:2": { "state": "server", "status": "downloading", "progress": 0.426, "size": 734003200 },
+            "tt1:1:3": { "state": "server", "status": "importing", "progress": 1 },
+            "tt1:1:4": { "state": "searching" },
+            "tt1:1:5": { "state": "failed", "error": "No release fits the quality profile “1080p”" },
+        });
+        let queued = apply_poll(&mut items, &answer, 1000);
+        assert_eq!(queued, vec!["lf_9"]);
+        assert_eq!((items[0].id.as_str(), items[0].state, items[0].video_id.as_deref()), ("lf_9", State::Queued, Some("tt1:1:1")));
+        assert_eq!(items[1].note.as_deref(), Some("On the server · 42%"));
+        assert_eq!(items[1].size, 734003200);
+        assert_eq!(items[2].note.as_deref(), Some("On the server · adding it to the library"));
+        assert_eq!(items[3].note.as_deref(), Some("The server is looking for a release"));
+        assert_eq!(items[4].state, State::Failed);
+        assert!(items[4].error.as_deref().unwrap().contains("quality profile"));
+        // not known to the server (no answer for it): waits a while, then fails
+        assert_eq!((items[5].state, items[5].missing_since), (State::Waiting, Some(1000)));
+        apply_poll(&mut items, &json!({}), 1000 + GONE_AFTER);
+        assert_eq!(items[5].state, State::Waiting);
+        apply_poll(&mut items, &json!({}), 1001 + GONE_AFTER);
+        assert_eq!(items[5].state, State::Failed);
+        // a later answer resets the clock
+        let mut w = vec![waiting("tt2")];
+        apply_poll(&mut w, &json!({}), 10);
+        apply_poll(&mut w, &json!({ "tt2": { "state": "searching" } }), 20);
+        assert_eq!(w[0].missing_since, None);
+        // asking again brings a failed waiting title back to waiting, a failed download back to the queue
+        retry(&mut items[4]);
+        assert_eq!(items[4].state, State::Waiting);
+        items[0].state = State::Failed;
+        retry(&mut items[0]);
+        assert_eq!(items[0].state, State::Queued);
+    }
+
+    #[test]
+    fn poll_answers() {
+        assert_eq!(poll_verdict(200, Some("application/json; charset=utf-8")), Poll::Read);
+        assert_eq!(poll_verdict(302, None), Poll::Signin);
+        assert_eq!(poll_verdict(401, Some("application/json")), Poll::Signin);
+        assert_eq!(poll_verdict(200, Some("text/html")), Poll::Signin, "a captive portal's page");
+        // an older server, or the plugin is off: Express's own 404 page
+        assert_eq!(poll_verdict(404, Some("text/html; charset=utf-8")), Poll::Unsupported);
+        assert!(matches!(poll_verdict(502, None), Poll::Retry(_)));
+        assert!(matches!(poll_verdict(200, Some("text/plain")), Poll::Retry(_)));
+    }
+
+    #[test]
+    fn subtitle_files() {
+        assert_eq!(sub_ext(b"1\n00:00:01,000 --> 00:00:02,000\nHi\n"), Some("srt"));
+        assert_eq!(sub_ext("\u{feff}WEBVTT\n\n00:01.000 --> 00:02.000\nHi".as_bytes()), Some("vtt"));
+        assert_eq!(sub_ext(b"[Script Info]\nTitle: x\n"), Some("ass"));
+        assert_eq!(sub_ext(b"  <!DOCTYPE html><html>"), None);
+        assert_eq!(sub_ext(b""), None);
+        assert_eq!(sub_name("Dark.S01E02.mkv", Some("eng"), "srt", &[]), "Dark.S01E02.eng.srt");
+        assert_eq!(sub_name("Dark.S01E02.mkv", None, "ass", &[]), "Dark.S01E02.ass");
+        assert_eq!(sub_name("Dark.S01E02.mkv", Some("eng"), "srt", &["Dark.S01E02.eng.srt".into()]), "Dark.S01E02.eng.2.srt");
+        assert_eq!(sub_name("noext", Some("hin"), "srt", &[]), "noext.hin.srt");
+    }
+
+    #[test]
+    fn lists_from_the_previous_version_still_load() {
+        // what 0.2.0 wrote: no video id, subtitles or notes
+        let old = r#"[{"id":"lf_42","fileId":42,"libraryId":7,"kind":"series","title":"Dark","year":2017,"season":1,"episode":2,
+            "imdbId":"tt5753856","name":"Dark.S01E02.mkv","size":1000,"bytes":1000,"state":"done","error":null,
+            "path":"TV/Dark/Season 01/Dark.S01E02.mkv","poster":"item-7.jpg","posterUrl":null,"resolution":"1080p","codec":"h264",
+            "addedAt":1,"doneAt":2,"position":0.0,"duration":0.0,"watched":false}]"#;
+        let items: Vec<Item> = serde_json::from_str(old).unwrap();
+        assert_eq!(items[0].state, State::Done);
+        assert!(items[0].sub_langs.is_empty() && !items[0].subs_done && items[0].video_id.is_none());
+        let back = serde_json::to_value(&items[0]).unwrap();
+        assert_eq!(back["videoId"], Value::Null);
+        assert_eq!(back["subs"], json!([]));
+        assert_eq!(serde_json::to_value(State::Waiting).unwrap(), json!("waiting"));
+    }
+
+    #[test]
+    fn options_for_one_file() {
+        assert_eq!(file_options(0, None), "");
+        assert_eq!(file_options(120, None), "start=+120");
+        assert_eq!(file_options(120, Some("hin")), "start=+120,slang=hin");
+        assert_eq!(file_options(0, Some("off")), "sid=no");
+        assert_eq!(file_options(0, Some("x,sid=1")), "", "nothing from the list reaches mpv unchecked");
     }
 
     #[test]

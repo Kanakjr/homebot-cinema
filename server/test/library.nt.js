@@ -221,6 +221,26 @@ test('episodeIds lists matched episodes on disk as Stremio video ids (Calendar m
     assert.ok(ids.every((v) => /^tt\d+:\d+:\d+$/.test(v)), 'movies and unmatched items are left out');
 });
 
+test('findVideo: a movie, an episode, an episode held by a second row of the same show; fileByPath', async () => {
+    const { lib, db, T } = fixture();
+    await lib.scan();
+    const ep = lib.findVideo('tt14688458', 3, 2);
+    assert.equal(ep.item.imdbId, 'tt14688458');
+    assert.equal(ep.file.name, 'Silo.S03E02.mp4');
+    assert.equal(lib.findVideo('tt14688458', 3, 9), null);
+    assert.equal(lib.findVideo('tt14688458'), null, 'a show has no file for a movie id');
+    // the same show matched a second time (another folder): its episodes are still found
+    const other = db.raw.prepare("INSERT INTO media_items (type, title, imdb_id, matched, folder_path, added_at) VALUES ('series', 'Silo copy', 'tt14688458', 1, 'x', '2026-01-01') RETURNING id").get();
+    db.raw.prepare('UPDATE media_files SET media_item_id = ? WHERE path LIKE ?').run(other.id, '%S03E01%');
+    assert.equal(lib.findVideo('tt14688458', 3, 1).file.name, 'Silo.S03E01.1080p.mp4');
+    const p = path.join(T, 'Silo - S03E02', 'Season 3', 'Silo.S03E02.mp4');
+    const byPath = lib.fileByPath(p);
+    assert.equal(byPath.file.name, 'Silo.S03E02.mp4');
+    assert.equal(byPath.file.season, 3);
+    assert.equal(lib.fileByPath(path.join(T, 'nope.mkv')), null);
+    assert.equal(lib.fileByPath(null), null);
+});
+
 test('imdbIdsOnServer: matched titles on disk, as a set (smart browse "On server" badge)', async () => {
     const { lib } = fixture();
     await lib.scan();

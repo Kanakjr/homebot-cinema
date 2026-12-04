@@ -11,6 +11,7 @@ const { api, playServerFile, formatBytes, isAdmin } = require('stremio/common/se
 const { useQualityProfiles, flattenStreams, toRawStream } = require('stremio/common/qualityProfile');
 const { default: useRouteFocused } = require('stremio/common/useRouteFocused');
 const useServerEvents = require('stremio/common/useServerEvents');
+const { PluginSlot } = require('stremio/plugins');
 const styles = require('./MediaDownloadBar.less');
 
 const DriveIcon = () => (
@@ -261,6 +262,7 @@ const MediaDownloadBar = ({ meta, video, streams = [] }) => {
                 <div className={styles['actions']}>
                     {(localFile || status.downloaded) && !downloading ? <button type="button" className={styles['btn-white']} onClick={playLocal}>{t('HOMEBOT_PLAY_TRIANGLE', '▶ Play')}</button> : null}
                     {lib && (expanded || !hasOptions) ? <a className={styles['btn']} href={`#/server/${lib.id}`}>{t('HOMEBOT_OPEN', 'Open')}</a> : null}
+                    <PluginSlot name={'metaDownloadActions'} meta={meta} video={video} qualityProfileId={selected ? selected.id : undefined} className={styles['btn']} />
                     {hasOptions ?
                         <button type="button" className={styles['toggle']} aria-expanded={expanded} onClick={toggleOpen} title={expanded ? 'Hide download options' : 'Show download options'}>
                             {canSave ? 'Download' : 'Options'}<Chevron className={styles['chev']} />

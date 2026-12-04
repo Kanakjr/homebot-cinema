@@ -7,9 +7,11 @@ const { formatBytes } = require('stremio/common/serverApi');
 const { confirmDialog } = require('stremio/common/dialogs');
 const { desktopOffline, entryFor, idOf, fileLabel, fileTitle } = require('./logic');
 const { useOfflineState } = require('./useOfflineState');
+const { useSubtitlePrefs } = require('./useSubtitlePrefs');
 
 const FileButton = ({ item, file, label, className }) => {
     const states = useOfflineState();
+    const prefs = useSubtitlePrefs();
     const api = desktopOffline();
     if (!api || !item || !file || !file.id) return null;
     const st = states[idOf(file.id)];
@@ -17,12 +19,12 @@ const FileButton = ({ item, file, label, className }) => {
         if (st && st.state === 'done') return api.open();
         if (st && (st.state === 'downloading' || st.state === 'queued')) {
             const what = `${item.title}${label && label !== '🎬' && label !== '—' ? ` ${label}` : ''}`;
-            if (await confirmDialog({ title: `Cancel the download of ${what}?`, message: 'The part downloaded so far is deleted from this Mac.', confirmLabel: 'Cancel download', danger: true })) {
+            if (await confirmDialog({ title: `Cancel the download of ${what}?`, message: 'The part downloaded so far is deleted from this Mac. It stays on the server.', confirmLabel: 'Cancel download', danger: true })) {
                 api.cancel(idOf(file.id));
             }
             return undefined;
         }
-        return api.add([entryFor(item, file)]);
+        return api.add([{ ...entryFor(item, file), ...prefs }]);
     };
     return (
         <button type="button" className={className} title={fileTitle(st, file.size, formatBytes)} onClick={onClick}>
