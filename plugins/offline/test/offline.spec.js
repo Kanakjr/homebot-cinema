@@ -166,3 +166,29 @@ describe('any title page (the server gets it first)', () => {
         expect(logic.fetchNote([entries[1], entries[1]])).toBe('The server gets 2 first, then they download to this Mac by themselves (keep the app open).');
     });
 });
+
+describe('each episode in a show\'s list', () => {
+    const NOW = Date.parse('2026-12-04T12:00:00Z');
+    const show = { id: 'tt12004706', type: 'series' };
+    it('only aired episodes of a show with an IMDb id get a button', () => {
+        expect(logic.episodeOf(show, { season: 1, episode: 2, released: new Date('2020-04-03') }, NOW)).toEqual({ id: 'tt12004706:1:2', season: 1, episode: 2 });
+        expect(logic.episodeOf(show, { season: 2, number: 5, released: '2021-05-20T00:00:00Z' }, NOW)).toEqual({ id: 'tt12004706:2:5', season: 2, episode: 5 });
+        expect(logic.episodeOf(show, { season: 5, episode: 1, released: new Date('2026-12-10') }, NOW)).toBeNull();
+        expect(logic.episodeOf(show, { season: 0, episode: 1 }, NOW)).toBeNull();
+        expect(logic.episodeOf({ id: 'kitsu:1', type: 'series' }, { season: 1, episode: 1 }, NOW)).toBeNull();
+        expect(logic.episodeOf({ id: 'tt1', type: 'movie' }, { season: 1, episode: 1 }, NOW)).toBeNull();
+        expect(logic.episodeOf(show, null, NOW)).toBeNull();
+    });
+    it('the button and menu follow the download', () => {
+        const W = logic.wordsFor({ kind: 'browser' });
+        expect(logic.episodeView(undefined)).toMatchObject({ kind: 'none', click: 'get', menu: 'Download to this Mac' });
+        expect(logic.episodeView(undefined, W).menu).toBe('Download to this browser');
+        expect(logic.episodeView({ state: 'waiting', note: 'Asking the server…' })).toMatchObject({
+            kind: 'waiting', click: 'open', cancel: true, title: 'Asking the server, then it downloads to this Mac by itself',
+        });
+        expect(logic.episodeView({ state: 'downloading', bytes: 25, size: 100 })).toMatchObject({ kind: 'active', progress: 0.25, title: 'Downloading to this Mac · 25%' });
+        expect(logic.episodeView({ state: 'queued', bytes: 0, size: 100, note: 'Preparing on the server · 5%' }, W).title).toBe('Preparing on the server · 5%');
+        expect(logic.episodeView({ state: 'done' })).toMatchObject({ kind: 'done', click: 'open', menu: 'On this Mac ✓ · Show downloads' });
+        expect(logic.episodeView({ state: 'failed', error: 'No releases found' })).toMatchObject({ kind: 'stopped', click: 'get', menu: 'Retry download', cancel: true });
+    });
+});

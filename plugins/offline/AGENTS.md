@@ -9,9 +9,14 @@ hold yet and make browser-playable copies. Read docs/plugins.md for the contract
   `supported()`). Same calls, states and item ids either way (`lf_<file id>`, `wv_<video id>`; waiting | queued |
   downloading | paused | signin | failed | done), so the buttons do not care which one runs. Words differ: `ui/logic.js`
   `wordsFor(api)` ("On Mac ✓" vs "Downloaded ✓"); the Mac strings must stay as they are.
-- Slots: `metaDownloadActions` (any title page: the movie, the episode open, a season's aired episodes),
-  `serverTitleActions` (movie: "Download"; series: "Download season N"), `serverFileActions` (each file row),
-  `navButtons` ("On this Mac" / "Downloads", with the number of running downloads).
+- Slots: `metaDownloadActions` (any title page: "Download to Mac ▾" for the movie, the episode open, or whole seasons;
+  `MetaButton.js`, its menu is core's `Popup` in a portal because the bar's backdrop filter and the interface zoom
+  misplace anything `position: fixed`), `videoRowActions` (a round button on each episode of a show's list:
+  `EpisodeButton.js`, ⬇ / clock while the server fetches it / progress ring / ✓ / !), `videoMenuItems` (the same in the
+  episode's right-click menu, plus "Cancel download": `EpisodeMenuItems.js`), `serverTitleActions` (movie: "Download";
+  series: "Download season N"), `serverFileActions` (each file row), `navButtons` ("On this Mac" / "Downloads", with the
+  number of running downloads). The title page ones share `useTake.js` (ask the server, add, say what happened in a
+  notice: `toast.js`) and `logic.js` `episodeOf` / `episodeView`.
 - The page sends ids and display text only (`entryFor`, `entriesFromFetch`): never a URL or a path.
 
 ## Mac app
