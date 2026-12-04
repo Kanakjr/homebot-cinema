@@ -695,8 +695,8 @@ pub fn sync_from_page(app: &AppHandle) {
     poll_soon(app);
     // subtitles that could not be fetched before (or downloads from before the app saved any)
     let finished: Vec<String> = off.items.lock().unwrap().iter().filter(|i| i.state == State::Done && !i.subs_done).map(|i| i.id.clone()).collect();
-    for id in finished {
-        spawn_subs(app, &id);
+    if !finished.is_empty() {
+        spawn_subs_for(app, finished);
     }
 }
 
@@ -948,14 +948,21 @@ pub fn sub_name(video_name: &str, lang: Option<&str>, ext: &str, taken: &[String
 
 /// Save a download's subtitles in the background, unless done already or under way.
 fn spawn_subs(app: &AppHandle, id: &str) {
-    let off = store(app);
-    if !off.get(id).map_or(false, |i| !i.subs_done && i.file_id != 0) || !off.subs_busy.lock().unwrap().insert(id.to_string()) {
-        return;
-    }
-    let (app, id) = (app.clone(), id.to_string());
+    spawn_subs_for(app, vec![id.to_string()]);
+}
+
+/// The same for several downloads, one after the other (the server asks the subtitle addons for each).
+fn spawn_subs_for(app: &AppHandle, ids: Vec<String>) {
+    let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        save_subs(&app, &id).await;
-        store(&app).subs_busy.lock().unwrap().remove(&id);
+        for id in ids {
+            let off = store(&app);
+            if !off.get(&id).map_or(false, |i| !i.subs_done && i.file_id != 0) || !off.subs_busy.lock().unwrap().insert(id.clone()) {
+                continue;
+            }
+            save_subs(&app, &id).await;
+            off.subs_busy.lock().unwrap().remove(&id);
+        }
     });
 }
 
