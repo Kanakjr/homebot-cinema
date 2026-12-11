@@ -244,6 +244,12 @@ module.exports = (env, argv) => ({
         new webpack.NormalModuleReplacementPlugin(/^\.\/hlsConfig$/, (resource) => {
             if (/stremio-video/.test(resource.context || '')) resource.request = path.resolve(__dirname, 'src/common/hlsConfig.js');
         }),
+        // keep ShellVideo duration stable across mpv VOD refinements (prevents disabled SeekBar on longer videos)
+        new webpack.NormalModuleReplacementPlugin(/^\.\/ShellVideo$/, (resource) => {
+            if (/stremio-video[\\/]src[\\/]ShellVideo$/.test(resource.context || '')) {
+                resource.request = path.resolve(__dirname, 'src/common/ShellVideo.js');
+            }
+        }),
         new webpack.EnvironmentPlugin({
             SENTRY_DSN: null,
             ...env,

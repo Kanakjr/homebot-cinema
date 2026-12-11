@@ -423,6 +423,8 @@ function registerRoutes({ app, auth, store, sessions, thumbs, audit, now = () =>
         const row = store.get(id);
         const file = row ? resolveInside(store.root, row.rel_path) : null;
         if (!file) return bad(res, 404, 'not_found');
+        if (typeof req.setTimeout === 'function') req.setTimeout(0);
+        if (typeof res.setTimeout === 'function') res.setTimeout(0);
         return sendFile(req, res, file, VIDEO[extOf(row.name)]);
     });
 

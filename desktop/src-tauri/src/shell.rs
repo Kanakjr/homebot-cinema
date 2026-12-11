@@ -47,6 +47,30 @@ pub fn handle(app: &AppHandle, window: &WebviewWindow, msg: &str) {
     }
 }
 
+const TRANSIENT_PROPS: &[&str] = &[
+    "path",
+    "duration",
+    "time-pos",
+    "demuxer-cache-time",
+    "paused-for-cache",
+    "seeking",
+    "eof-reached",
+    "video-params",
+    "track-list",
+    "metadata",
+    "aid",
+    "vid",
+    "sid",
+];
+
+fn clear_transient_state(app: &AppHandle) {
+    let st = app.state::<ShellState>();
+    let mut last = st.last.lock().unwrap();
+    for k in TRANSIENT_PROPS {
+        last.remove(*k);
+    }
+}
+
 fn invoke(app: &AppHandle, window: &WebviewWindow, method: &str, args: &[Value]) {
     match method {
         "mpv-command" => {
@@ -55,7 +79,9 @@ fn invoke(app: &AppHandle, window: &WebviewWindow, method: &str, args: &[Value])
             // The page is remote content: never let it run arbitrary mpv commands (`run`, `subprocess`, ...).
             // ShellVideo only ever sends `stop` and `loadfile <url> [replace [-1]] [start=+N]`.
             match strs.first().map(String::as_str) {
-                Some("stop") if strs.len() == 1 => {}
+                Some("stop") if strs.len() == 1 => {
+                    clear_transient_state(app);
+                }
                 Some("loadfile") => {
                     let ok_url = strs.get(1).map_or(false, |u| allowed_stream_url(u));
                     let ok_opts = strs.iter().skip(2).all(|a| a == "replace" || a == "-1" || is_start_option(a));
@@ -63,6 +89,7 @@ fn invoke(app: &AppHandle, window: &WebviewWindow, method: &str, args: &[Value])
                         eprintln!("[shell] REFUSED loadfile (only http/https URLs and start=+N are allowed)");
                         return;
                     }
+                    clear_transient_state(app);
                     strs[1] = direct_play_url(window, &strs[1]);
                     let via = tauri::Url::parse(&strs[1]).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
                     *LOADED_AT.lock().unwrap() = Some((Instant::now(), via));
