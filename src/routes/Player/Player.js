@@ -136,6 +136,9 @@ const Player = () => {
     const [creditsHint, setCreditsHint] = React.useState(null);
     // HomeBot: seek-bar marks reported by a playerOverlays plugin ({ stream, marks }), shown only for that stream
     const [marksHint, setMarksHint] = React.useState(null);
+    // HomeBot: optional queue navigation reported by a playerOverlays plugin ({ stream, hasNext, nextTitle, onNext, onEnded })
+    const [overlayNav, setOverlayNav] = React.useState(null);
+    const activeOverlayNav = overlayNav !== null && overlayNav.stream === video.state.stream ? overlayNav : null;
     const seekBarMarks = marksHint !== null && marksHint.stream === video.state.stream ? marksHint.marks : null;
     const creditsStarted = !isEpg && creditsHint !== null && creditsHint.stream === video.state.stream &&
         video.state.time !== null && video.state.time >= creditsHint.at;
@@ -294,10 +297,12 @@ const Player = () => {
 
             const deepLinks = player.nextVideo.deepLinks;
             handleNextVideoNavigation(deepLinks, profile.settings.bingeWatching, true);
+        } else if (activeOverlayNav && typeof activeOverlayNav.onEnded === 'function' && activeOverlayNav.onEnded() === true) {
+            return;
         } else {
             goBack();
         }
-    }, [isEpg, player.nextVideo, profile.settings.bingeWatching, handleNextVideoNavigation, ended, nextVideo, goBack]);
+    }, [isEpg, player.nextVideo, activeOverlayNav, profile.settings.bingeWatching, handleNextVideoNavigation, ended, nextVideo, goBack]);
 
     const onError = React.useCallback((error) => {
         console.error('Player', error);
@@ -434,6 +439,13 @@ const Player = () => {
         setMarksHint(Array.isArray(marks) && marks.length ? { stream: video.state.stream, marks } : null);
     }, [video.state.stream]);
 
+    // HomeBot: playback queue navigation reported by a playerOverlays plugin ({ hasNext, nextTitle, onNext, onEnded } or null)
+    const onOverlayNavReported = React.useCallback((nav) => {
+        setOverlayNav(nav && (typeof nav.onNext === 'function' || typeof nav.onEnded === 'function')
+            ? { stream: video.state.stream, ...nav }
+            : null);
+    }, [video.state.stream]);
+
     const onDismissNextVideoPopup = React.useCallback(() => {
         setNextVideoPopupDismissal({ stream: video.state.stream, programId: currentEpgVideo?.id });
     }, [video.state.stream, currentEpgVideo?.id]);
@@ -449,8 +461,11 @@ const Player = () => {
 
             const deepLinks = player.nextVideo.deepLinks;
             handleNextVideoNavigation(deepLinks, profile.settings.bingeWatching, false);
+        } else if (activeOverlayNav && activeOverlayNav.hasNext && typeof activeOverlayNav.onNext === 'function') {
+            cancelKeyboardSeek();
+            activeOverlayNav.onNext();
         }
-    }, [player.nextVideo, isEpg, handleNextVideoNavigation, profile.settings, cancelKeyboardSeek, nextVideo]);
+    }, [player.nextVideo, activeOverlayNav, isEpg, handleNextVideoNavigation, profile.settings, cancelKeyboardSeek, nextVideo]);
 
     const onVideoClick = React.useCallback(() => {
         if (video.state.paused !== null && !consumePlaybackSpeedHoldClick()) {
@@ -775,7 +790,7 @@ const Player = () => {
                     onPauseRequested();
                     break;
                 case 'next-track':
-                    if (!isEpg && player.nextVideo !== null) {
+                    if (!isEpg && (player.nextVideo !== null || activeOverlayNav?.hasNext)) {
                         video.setTime(0);
                         onNextVideoRequested();
                     }
@@ -784,7 +799,7 @@ const Player = () => {
         };
         platform.shell.on('media-key', onMediaKey);
         return () => platform.shell.off('media-key', onMediaKey);
-    }, [isEpg, video.state.paused, player.nextVideo, onPlayRequested, onPauseRequested, onNextVideoRequested]);
+    }, [isEpg, video.state.paused, player.nextVideo, activeOverlayNav, onPlayRequested, onPauseRequested, onNextVideoRequested]);
 
     useShortcut('seekForward', React.useCallback((combo) => {
         const seekDuration = combo === 2 ? 10000 : combo === 1 ? settings.seekShortTimeDuration : settings.seekTimeDuration;
@@ -881,12 +896,16 @@ const Player = () => {
 
     useShortcut('playNext', React.useCallback(() => {
         closeMenus();
-        if (!isEpg && player.nextVideo !== null) {
-            nextVideo();
-            const deepLinks = player.nextVideo.deepLinks;
-            handleNextVideoNavigation(deepLinks, false, false);
+        if (!isEpg) {
+            if (player.nextVideo !== null) {
+                nextVideo();
+                const deepLinks = player.nextVideo.deepLinks;
+                handleNextVideoNavigation(deepLinks, false, false);
+            } else if (activeOverlayNav?.hasNext && typeof activeOverlayNav.onNext === 'function') {
+                activeOverlayNav.onNext();
+            }
         }
-    }, [isEpg, closeMenus, player.nextVideo, nextVideo, handleNextVideoNavigation]));
+    }, [isEpg, closeMenus, player.nextVideo, activeOverlayNav, nextVideo, handleNextVideoNavigation]));
 
     useShortcut('exit', React.useCallback(() => {
         // HomeBot: Escape dismisses the topmost layer first; only an Escape with nothing open leaves the player.
@@ -1178,7 +1197,7 @@ const Player = () => {
                 subtitlesTracks={allSubtitleTracks}
                 audioTracks={video.state.audioTracks}
                 metaItem={player.metaItem}
-                nextVideo={isEpg ? null : player.nextVideo}
+                nextVideo={isEpg ? null : (player.nextVideo || (activeOverlayNav?.hasNext ? { title: activeOverlayNav.nextTitle || '' } : null))}
                 stream={player.selected !== null ? player.selected.stream : null}
                 statisticsAvailable={statisticsMenuAvailable}
                 onToggleStatisticsMenu={toggleStatisticsMenu}
@@ -1230,11 +1249,12 @@ const Player = () => {
                 live={livePlayback}
                 controlsHidden={overlayHidden}
                 menusOpen={menusOpen}
-                hasNextVideo={!isEpg && player.nextVideo !== null}
+                hasNextVideo={!isEpg && (player.nextVideo !== null || !!activeOverlayNav?.hasNext)}
                 seekTo={commitSeek}
                 playNext={onNextVideoRequested}
                 reportCreditsStart={onCreditsStartReported}
                 reportMarks={onMarksReported}
+                reportPlaybackNav={onOverlayNavReported}
             />
             {
                 nextVideoPopupOpen ?

@@ -1,15 +1,24 @@
 // Copyright (C) 2017-2026 HomeBot Cinema
-// Plugin "vault": sits in the player (slot playerOverlays), renders nothing, and only acts on Locked folder streams.
-// It resumes from the private resume point and saves the position every 15 s while playing (every 60 s while paused,
-// which also keeps the folder unlocked while a video is open). It authenticates with the grant in the stream URL.
+// Plugin "vault": player overlay (slot playerOverlays) for Locked folder streams.
+// 1. Saves private resume points & marks finished videos watched (authenticates via ?g= grant).
+// 2. Exposes Prev/Next/Shuffle/Auto-Next queue controls and a Plex/Jellyfin-style Up Next countdown card
+//    while the vault session stays unlocked in memory, hooking into Player.js via reportPlaybackNav.
 
 const React = require('react');
 const PropTypes = require('prop-types');
+const { useNavigate } = require('react-router');
+const { useCore } = require('stremio/core');
 const { api } = require('stremio/common/serverApi');
-const { parseVaultStream, shouldResume } = require('./logic');
+const { parseVaultStream, shouldResume, duration } = require('./logic');
+const V = require('./vaultState');
+const Thumb = require('./Thumb');
+const styles = require('./styles.less');
 
 const TICK_MS = 15000;
 const PAUSED_EVERY_MS = 60000;
+const UP_NEXT_WINDOW_MS = 10000;
+
+const stop = (event) => event.stopPropagation();
 
 const save = (ref, positionMs, durationMs, keepalive = false) => {
     const body = JSON.stringify({ g: ref.g, positionMs, durationMs });
@@ -20,17 +29,35 @@ const save = (ref, positionMs, durationMs, keepalive = false) => {
     return api('POST', url, { g: ref.g, positionMs, durationMs }).catch(() => null);
 };
 
-const ResumeOverlay = ({ streamUrl, timeMs, durationMs, paused, seekTo }) => {
+const ResumeOverlay = ({ streamUrl, timeMs, durationMs, paused, live, controlsHidden, menusOpen, seekTo, reportPlaybackNav }) => {
+    const navigate = useNavigate();
+    const core = useCore();
     const ref = React.useMemo(() => parseVaultStream(streamUrl), [streamUrl]);
     const latest = React.useRef({ timeMs, durationMs, paused });
     latest.current = { timeMs, durationMs, paused };
     const resumed = React.useRef(false);
     const lastSave = React.useRef(0);
-    const known = Number.isFinite(durationMs) && durationMs > 0;
+    const advancing = React.useRef(false);
+    const [queue, setQueue] = React.useState(V.getQueue);
+    const [token, setToken] = React.useState(V.getToken);
+    const [dismissedId, setDismissedId] = React.useState(null);
+
+    React.useEffect(() => V.subscribeQueue(setQueue), []);
+    React.useEffect(() => V.subscribe(setToken), []);
 
     const fileId = ref ? ref.id : null;
-    React.useEffect(() => { resumed.current = false; }, [fileId]);
+    React.useEffect(() => {
+        resumed.current = false;
+        advancing.current = false;
+        setDismissedId(null);
+        if (fileId) {
+            const q = V.getQueue();
+            const found = q.items.findIndex((x) => x.id === fileId);
+            if (found >= 0 && found !== q.index) V.setQueueIndex(found);
+        }
+    }, [fileId]);
 
+    const known = Number.isFinite(durationMs) && durationMs > 0;
     React.useEffect(() => {
         if (!ref || !known || resumed.current) return;
         resumed.current = true;
@@ -50,6 +77,7 @@ const ResumeOverlay = ({ streamUrl, timeMs, durationMs, paused, seekTo }) => {
             const now = Date.now();
             if (p.paused && now - lastSave.current < PAUSED_EVERY_MS) return;
             lastSave.current = now;
+            V.touch();
             save(ref, p.timeMs, p.durationMs);
         };
         const t = setInterval(tick, TICK_MS);
@@ -61,11 +89,125 @@ const ResumeOverlay = ({ streamUrl, timeMs, durationMs, paused, seekTo }) => {
         return () => {
             clearInterval(t);
             window.removeEventListener('pagehide', onHide);
-            onHide(); // leaving the player
+            onHide(); // leaving the player or advancing
         };
     }, [ref]);
 
-    return null;
+    const queueActive = !!ref && !!token && queue.items.length > 0;
+    const currentIndex = React.useMemo(() => {
+        if (!queueActive) return -1;
+        const idx = queue.items.findIndex((x) => x.id === ref.id);
+        return idx >= 0 ? idx : queue.index;
+    }, [queueActive, queue.items, queue.index, ref]);
+
+    const prevItem = currentIndex > 0 ? queue.items[currentIndex - 1] : null;
+    const nextItem = currentIndex >= 0 && currentIndex < queue.items.length - 1 ? queue.items[currentIndex + 1] : null;
+
+    const jumpTo = React.useCallback(async (targetIdx) => {
+        const q = V.getQueue();
+        if (advancing.current || targetIdx < 0 || targetIdx >= q.items.length) return;
+        advancing.current = true;
+        try {
+            if (ref && Number.isFinite(latest.current.timeMs) && Number.isFinite(latest.current.durationMs)) {
+                save(ref, latest.current.timeMs, latest.current.durationMs, true);
+            }
+            const target = q.items[targetIdx];
+            V.setQueueIndex(targetIdx);
+            const r = await V.playVaultFile(core, navigate, target, { replace: true });
+            if (!r.ok) advancing.current = false;
+        } catch (_) {
+            advancing.current = false;
+        }
+    }, [core, navigate, ref]);
+
+    const dismissed = !!ref && dismissedId === ref.id;
+
+    React.useEffect(() => {
+        if (typeof reportPlaybackNav !== 'function') return undefined;
+        if (!queueActive || !nextItem) {
+            reportPlaybackNav(null);
+            return undefined;
+        }
+        reportPlaybackNav({
+            hasNext: true,
+            nextTitle: nextItem.name,
+            onNext: () => jumpTo(currentIndex + 1),
+            onEnded: () => {
+                if (queue.autoNext && !dismissed && nextItem && V.getToken()) {
+                    jumpTo(currentIndex + 1);
+                    return true;
+                }
+                return false;
+            },
+        });
+        return () => reportPlaybackNav(null);
+    }, [queueActive, nextItem, currentIndex, queue.autoNext, dismissed, jumpTo, reportPlaybackNav]);
+
+    if (!ref || !queueActive || live) return null;
+
+    const remainingMs = known && Number.isFinite(timeMs) ? Math.max(0, durationMs - timeMs) : null;
+    const showUpNext = !!nextItem && !dismissed && !menusOpen && known && durationMs > 15000 && remainingMs !== null && remainingMs <= UP_NEXT_WINDOW_MS && remainingMs > 0;
+    const showHud = queue.items.length > 1 && !controlsHidden && !menusOpen;
+    if (!showUpNext && !showHud) return null;
+
+    const countdownSec = remainingMs !== null ? Math.max(1, Math.ceil(remainingMs / 1000)) : 0;
+
+    return (
+        <div
+            className={styles['player-hud']}
+            onMouseDown={stop}
+            onClick={stop}
+            onDoubleClick={stop}
+            onTouchEnd={stop}
+        >
+            {showHud ? (
+                <div className={styles['queue-bar']} role="toolbar" aria-label="Vault playlist controls">
+                    <button type="button" className={styles['q-btn']} disabled={!prevItem} onClick={() => jumpTo(currentIndex - 1)} title="Previous video">⏮ Prev</button>
+                    <span className={styles['q-pos']}>{queue.shuffle ? '🔀 ' : ''}{currentIndex + 1} / {queue.items.length}</span>
+                    <button
+                        type="button"
+                        className={styles['q-btn']}
+                        aria-pressed={queue.shuffle}
+                        title="Shuffle remaining videos"
+                        onClick={() => V.reshuffleQueue(ref.id)}
+                    >
+                        Shuffle
+                    </button>
+                    <button
+                        type="button"
+                        className={styles['q-btn']}
+                        aria-pressed={queue.autoNext}
+                        title="Toggle Auto-next"
+                        onClick={() => V.setAutoNext(!queue.autoNext)}
+                    >
+                        Auto-next: {queue.autoNext ? 'On' : 'Off'}
+                    </button>
+                    <button type="button" className={styles['q-btn']} disabled={!nextItem} onClick={() => jumpTo(currentIndex + 1)} title="Next video">Next ⏭</button>
+                </div>
+            ) : null}
+
+            {showUpNext ? (
+                <div className={styles['up-next']} role="region" aria-label="Up next">
+                    <div className={styles['up-next-thumb']}>
+                        <Thumb id={nextItem.id} label="▶" />
+                        {nextItem.durationMs ? <span className={styles['duration']}>{duration(nextItem.durationMs)}</span> : null}
+                    </div>
+                    <div className={styles['up-next-info']}>
+                        <div className={styles['up-next-eyebrow']}>
+                            {queue.autoNext ? `${queue.shuffle ? 'Shuffled · ' : ''}Up next in ${countdownSec}s` : 'Next in queue'} · {currentIndex + 2}/{queue.items.length}
+                        </div>
+                        <div className={styles['up-next-title']}>{nextItem.name}</div>
+                        <div className={styles['up-next-actions']}>
+                            <button type="button" className={styles['up-next-play']} onClick={() => jumpTo(currentIndex + 1)}>▶ Play now</button>
+                            <button type="button" className={styles['up-next-dismiss']} onClick={() => setDismissedId(ref.id)}>
+                                {queue.autoNext ? 'Cancel' : 'Dismiss'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            ) : null}
+        </div>
+    );
 };
 
 ResumeOverlay.propTypes = {
@@ -73,7 +215,11 @@ ResumeOverlay.propTypes = {
     timeMs: PropTypes.number,
     durationMs: PropTypes.number,
     paused: PropTypes.bool,
+    live: PropTypes.bool,
+    controlsHidden: PropTypes.bool,
+    menusOpen: PropTypes.bool,
     seekTo: PropTypes.func,
+    reportPlaybackNav: PropTypes.func,
 };
 
 module.exports = ResumeOverlay;

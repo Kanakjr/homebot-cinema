@@ -9,12 +9,36 @@ const VIDEO = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', mkv:
 // what a browser <video> plays by itself; the rest play in the Mac app (mpv)
 const WEB_PLAYABLE = new Set(['mp4', 'm4v', 'webm']);
 const IMAGE = ['jpg', 'jpeg', 'png', 'webp'];
+// text files a downloader leaves next to a video. Never images: a same-name .jpg can be a photo of its own (Live Photos).
+const SIDECAR_EXT = ['json', 'info.json', 'nfo', 'srt', 'vtt', 'description'];
 const MIN_BYTES = 50 * 1024; // smaller "videos" are broken downloads or placeholders
 
 const extOf = (name) => path.extname(String(name || '')).slice(1).toLowerCase();
 const isVideo = (name) => Object.prototype.hasOwnProperty.call(VIDEO, extOf(name));
 const webPlayable = (name) => WEB_PLAYABLE.has(extOf(name));
 const under = (p, root) => p === root || p.startsWith(root + path.sep);
+
+/** Validates a single folder or file name (no path separators, hidden dotfiles, or traversal). */
+function isSafeName(name) {
+    if (typeof name !== 'string') return false;
+    const s = name.trim();
+    if (!s || s !== name || s.length > 240) return false;
+    if (s === '.' || s === '..' || s.startsWith('.')) return false;
+    return !/[\\/\0]/.test(s);
+}
+
+/** Normalizes a relative folder path ('' for root); returns null if invalid/unsafe. */
+function normalizeRelFolder(folder) {
+    if (folder === undefined || folder === null || folder === '') return '';
+    if (typeof folder !== 'string' || folder.includes('\\') || folder.includes('\0')) return null;
+    const trimmed = folder.replace(/^\/+|\/+$/g, '');
+    if (!trimmed) return '';
+    const parts = trimmed.split('/');
+    for (const seg of parts) {
+        if (!seg || seg === '.' || seg === '..' || seg.startsWith('.')) return null;
+    }
+    return parts.join('/');
+}
 
 /** The real path of rel inside root, or null when it is missing or escapes root (symlinks, ".."). */
 function resolveInside(root, rel) {
@@ -25,6 +49,30 @@ function resolveInside(root, rel) {
     } catch (_) {
         return null;
     }
+}
+
+/** Resolves an existing directory inside root (rel='' -> realRoot), or null if missing/not a directory/escapes root. */
+function resolveDirInside(root, rel) {
+    const norm = normalizeRelFolder(rel);
+    if (norm === null) return null;
+    const resolved = resolveInside(root, norm);
+    if (!resolved) return null;
+    try {
+        return fs.statSync(resolved).isDirectory() ? resolved : null;
+    } catch (_) {
+        return null;
+    }
+}
+
+/** Existing text sidecar files next to a video inside root (never images). */
+function sidecarsFor(root, file) {
+    const base = file.slice(0, file.length - path.extname(file).length);
+    const out = [];
+    for (const ext of SIDECAR_EXT) {
+        const side = `${base}.${ext}`;
+        if (resolveInside(root, path.relative(root, side))) out.push(side);
+    }
+    return out;
 }
 
 /** Same-name images next to a video (cover art some downloaders save), best first. */
@@ -85,4 +133,7 @@ function pipe(stream, res) {
     stream.pipe(res);
 }
 
-module.exports = { VIDEO, IMAGE, MIN_BYTES, extOf, isVideo, webPlayable, resolveInside, sidecarImage, sendFile, under };
+module.exports = {
+    VIDEO, WEB_PLAYABLE, IMAGE, SIDECAR_EXT, MIN_BYTES,
+    extOf, isVideo, webPlayable, isSafeName, normalizeRelFolder, resolveInside, resolveDirInside, sidecarsFor, sidecarImage, sendFile, under,
+};
