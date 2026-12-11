@@ -1,8 +1,11 @@
 # Locked folder (plugin `vault`)
 
 A private folder of videos that only the admin, on the owner profile, can open, with its own passcode. It appears as a
-**Locked folder** tile at the end of *Server library*. Inside: folders, thumbnails, search, sort, play, delete, and a
-**Lock** button.
+**Locked folder** tile at the end of *Server library*. Inside: folders or flat "All videos" view, Grid & sortable List views,
+search (folder-scoped or whole vault), multi-criteria filters (watch status, playable format, length, resolution, extension),
+sort direction & random order, **Play all**, **Shuffle play**, **Auto-next** with an Up Next countdown overlay in the player,
+multi-select bulk management (move, mark watched/unwatched, delete), folder creation/rename/cleanup, file rename & move,
+media inspector (codec/resolution/bitrate + custom thumbnail frame), passcode & auto-lock settings, and a **Lock** button.
 
 What it never does:
 - show its videos anywhere else: library, search, Home rows, Continue watching, Calendar, the AI copilot, Watch stats,

@@ -46,10 +46,11 @@ function safeEqual(a, b) {
 
 function createSessions({ secret, now = () => Date.now(), idleMs = 10 * 60 * 1000, maxMs = 12 * 3600 * 1000, grantTtlS = 6 * 3600 } = {}) {
     if (!secret) throw new Error('vault secret required');
+    let currentIdleMs = idleMs;
     const mac = (...parts) => crypto.createHmac('sha256', secret).update(parts.join('\n')).digest('base64url');
     const sessions = new Map(); // id -> { email, createdAt, lastSeen }
 
-    const alive = (s, t) => s && t - s.lastSeen <= idleMs && t - s.createdAt <= maxMs;
+    const alive = (s, t) => s && t - s.lastSeen <= currentIdleMs && t - s.createdAt <= maxMs;
     const prune = () => {
         const t = now();
         for (const [id, s] of sessions) if (!alive(s, t)) sessions.delete(id);
@@ -60,7 +61,7 @@ function createSessions({ secret, now = () => Date.now(), idleMs = 10 * 60 * 100
         const id = crypto.randomBytes(12).toString('base64url');
         const t = now();
         sessions.set(id, { email, createdAt: t, lastSeen: t });
-        return { token: `${id}.${mac('vtok', id, email)}`, idleMs };
+        return { token: `${id}.${mac('vtok', id, email)}`, idleMs: currentIdleMs };
     }
 
     /** The session behind a token, refreshed (it counts as activity); null when locked, expired or not this login's. */
@@ -98,8 +99,11 @@ function createSessions({ secret, now = () => Date.now(), idleMs = 10 * 60 * 100
     const close = (id) => sessions.delete(id);
     const closeAll = () => sessions.clear();
     const count = () => { prune(); return sessions.size; };
+    const setIdleMs = (ms) => {
+        if (Number.isFinite(ms) && ms >= 60 * 1000) currentIdleMs = ms;
+    };
 
-    return { open, check, grant, checkGrant, close, closeAll, count };
+    return { open, check, grant, checkGrant, close, closeAll, count, setIdleMs };
 }
 
 module.exports = { hashPasscode, checkPasscode, passcodeProblem, isNumeric, createSessions, MIN_LEN, MAX_FAILS, LOCK_MS };

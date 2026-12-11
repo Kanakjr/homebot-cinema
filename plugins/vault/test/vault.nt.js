@@ -339,3 +339,160 @@ test('routes: admin only; delete removes the video, never a same-name image', as
         t.close();
     }
 });
+
+test('browse filters, sort directions, recursive flat view, and queue shuffle', async () => {
+    const t = await boot();
+    try {
+        const { token } = (await t.call('POST', '/api/vault/setup', { body: { passcode: '246810' } })).json;
+        t.api.thumbs.stop();
+        const all = t.api.store.browse({ recursive: true, limit: 100 }).files;
+        const byName = Object.fromEntries(all.map((f) => [f.name, f]));
+        t.api.store.setMediaInfo(byName['beach.mp4'].id, { durationMs: 120_000, width: 3840, height: 2160, vcodec: 'hevc', acodec: 'aac', fps: 60, bitrate: 15_000_000 });
+        t.api.store.setMediaInfo(byName['one.mp4'].id, { durationMs: 600_000, width: 1920, height: 1080, vcodec: 'h264', acodec: 'aac', fps: 24, bitrate: 4_000_000 });
+        t.api.store.setMediaInfo(byName['hike.mov'].id, { durationMs: 900_000, width: null, height: null });
+        t.api.store.setMediaInfo(byName['two.mpeg'].id, { durationMs: 1_200_000, width: null, height: null });
+        t.api.store.setMediaInfo(byName['top.m4v'].id, { durationMs: 2_400_000, width: 640, height: 480, vcodec: 'h264', acodec: 'aac', fps: 30, bitrate: 1_200_000 });
+        t.api.store.setProgress(byName['one.mp4'].id, 90_000, 600_000);
+        t.api.store.setWatched(byName['top.m4v'].id, true);
+
+        const rec = await t.call('GET', '/api/vault/browse?recursive=1&sort=name&dir=desc', { token });
+        assert.equal(rec.status, 200);
+        assert.equal(rec.json.folders.length, 0, 'recursive mode returns flat video list');
+        assert.deepEqual(rec.json.files.map((f) => f.name), ['two.mpeg', 'top.m4v', 'one.mp4', 'hike.mov', 'beach.mp4']);
+        assert.equal(rec.json.total, 5);
+        assert.ok(rec.json.extensions.includes('mp4') && rec.json.extensions.includes('mov'));
+
+        // Filters
+        assert.deepEqual((await t.call('GET', '/api/vault/browse?recursive=1&status=in_progress', { token })).json.files.map((f) => f.name), ['one.mp4']);
+        assert.deepEqual((await t.call('GET', '/api/vault/browse?recursive=1&status=watched', { token })).json.files.map((f) => f.name), ['top.m4v']);
+        assert.deepEqual((await t.call('GET', '/api/vault/browse?recursive=1&playable=desktop&sort=name&dir=asc', { token })).json.files.map((f) => f.name), ['hike.mov', 'two.mpeg']);
+        assert.deepEqual((await t.call('GET', '/api/vault/browse?recursive=1&duration=short', { token })).json.files.map((f) => f.name), ['beach.mp4']);
+        assert.deepEqual((await t.call('GET', '/api/vault/browse?recursive=1&duration=long', { token })).json.files.map((f) => f.name), ['top.m4v']);
+        assert.deepEqual((await t.call('GET', '/api/vault/browse?recursive=1&resolution=4k', { token })).json.files.map((f) => f.name), ['beach.mp4']);
+        assert.deepEqual((await t.call('GET', '/api/vault/browse?recursive=1&resolution=hd', { token })).json.files.map((f) => f.name), ['one.mp4']);
+        assert.deepEqual((await t.call('GET', '/api/vault/browse?recursive=1&ext=mov', { token })).json.files.map((f) => f.name), ['hike.mov']);
+
+        // Folder-scoped search vs global search
+        assert.equal((await t.call('GET', '/api/vault/browse?folder=Clips&q=beach&scope=folder', { token })).json.files.length, 0);
+        assert.equal((await t.call('GET', '/api/vault/browse?folder=Clips&q=beach&scope=all', { token })).json.files.length, 1);
+
+        // Queue endpoint (ordered + shuffled)
+        const qRes = await t.call('GET', '/api/vault/queue?recursive=1&playable=web&shuffle=1', { token });
+        assert.equal(qRes.status, 200);
+        assert.equal(qRes.json.items.length, 3);
+        assert.ok(qRes.json.items.every((x) => x.webPlayable));
+    } finally {
+        t.close();
+    }
+});
+
+test('management: folders CRUD, file rename/move/bulk watched/bulk delete, settings, and media probe', async () => {
+    const baseRun = async (cmd, args) => {
+        if (cmd === 'ffprobe') {
+            return JSON.stringify({
+                format: { duration: '95.5', bit_rate: '5200000' },
+                streams: [
+                    { codec_type: 'video', codec_name: 'hevc', width: 1920, height: 1080, r_frame_rate: '24000/1001' },
+                    { codec_type: 'audio', codec_name: 'aac' },
+                ],
+            });
+        }
+        if (cmd === 'ffmpeg') fs.writeFileSync(args[args.length - 1], 'jpg');
+        return '';
+    };
+    const { base, dir } = vaultDir();
+    const saved = process.env.MEDIA_ROOTS;
+    process.env.MEDIA_ROOTS = path.join(base, 'Movies');
+    const app = express();
+    app.use(express.json());
+    app.use('/api', (req, _res, next) => {
+        if (req.get('x-test-email')) req.login = { email: req.get('x-test-email'), isAdmin: false };
+        next();
+    });
+    const db = openDb(base, ':memory:');
+    const audits = [];
+    db.audit = (...a) => audits.push(a);
+    const f = fakeCtx({ id: 'vault', app, db, env: { VAULT_DIR: dir, VAULT_AUTOLOCK_MIN: '10' }, login: { email: 'owner@example.com', isAdmin: true } });
+    const api = register(f.ctx, { timers: false, run: baseRun });
+    if (saved === undefined) delete process.env.MEDIA_ROOTS; else process.env.MEDIA_ROOTS = saved;
+    api.store.scan();
+    const srv = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+    const call = async (method, p, { body, token } = {}) => {
+        const res = await fetch(`http://127.0.0.1:${srv.address().port}${p}`, {
+            method,
+            headers: { 'content-type': 'application/json', 'x-test-email': 'owner@example.com', ...(token ? { 'x-vault-token': token } : {}) },
+            body: body ? JSON.stringify(body) : undefined,
+        });
+        return { status: res.status, json: await res.json() };
+    };
+
+    try {
+        const { token } = (await call('POST', '/api/vault/setup', { body: { passcode: '246810' } })).json;
+
+        // Create folder & reject unsafe names
+        assert.equal((await call('POST', '/api/vault/folders', { token, body: { parent: '', name: '../escape' } })).status, 400);
+        assert.equal((await call('POST', '/api/vault/folders', { token, body: { parent: '', name: '.hidden' } })).status, 400);
+        const mk = await call('POST', '/api/vault/folders', { token, body: { parent: '', name: 'Archive' } });
+        assert.equal(mk.status, 201);
+        assert.equal(mk.json.path, 'Archive');
+
+        // Empty folder appears in browse & /folders
+        const rootBrowse = await call('GET', '/api/vault/browse', { token });
+        assert.ok(rootBrowse.json.folders.some((x) => x.name === 'Archive' && x.count === 0));
+        const allF = await call('GET', '/api/vault/folders', { token });
+        assert.ok(allF.json.folders.some((x) => x.path === 'Archive'));
+
+        // Rename folder
+        const renF = await call('PATCH', '/api/vault/folders', { token, body: { folder: 'Archive', name: 'Vaulted' } });
+        assert.equal(renF.status, 200);
+        assert.equal(renF.json.path, 'Vaulted');
+
+        // Rename file (preserves extension when omitted) & keep sidecar updated
+        const clip = (await call('GET', '/api/vault/browse?folder=Clips&sort=name&dir=asc', { token })).json.files[0];
+        put(path.join(dir, 'Clips', `${path.parse(clip.name).name}.srt`), 100);
+        const renV = await call('PATCH', `/api/vault/files/${clip.id}`, { token, body: { name: 'renamed-clip' } });
+        assert.equal(renV.status, 200);
+        assert.equal(renV.json.file.name, 'renamed-clip.mp4');
+        assert.ok(fs.existsSync(path.join(dir, 'Clips', 'renamed-clip.mp4')));
+        assert.ok(fs.existsSync(path.join(dir, 'Clips', 'renamed-clip.srt')));
+
+        // Move file into renamed folder & delete empty folder after moving out
+        const mv = await call('POST', '/api/vault/files/move', { token, body: { ids: [clip.id], targetFolder: 'Vaulted' } });
+        assert.equal(mv.status, 200);
+        assert.equal(mv.json.moved, 1);
+        assert.ok(fs.existsSync(path.join(dir, 'Vaulted', 'renamed-clip.mp4')));
+
+        // Cannot delete non-empty folder
+        assert.equal((await call('DELETE', '/api/vault/folders?folder=Vaulted', { token })).status, 409);
+
+        // Bulk watched & media info probe
+        assert.equal((await call('POST', '/api/vault/files/watched', { token, body: { ids: [clip.id], watched: true } })).status, 200);
+        const info = await call('GET', `/api/vault/files/${clip.id}/info`, { token });
+        assert.equal(info.status, 200);
+        assert.equal(info.json.file.watched, true);
+        assert.equal(info.json.file.vcodec, 'hevc');
+        assert.equal(info.json.file.height, 1080);
+        assert.equal(info.json.file.fps, 23.98);
+
+        // Rethumb at explicit timestamp
+        const rt = await call('POST', `/api/vault/files/${clip.id}/rethumb`, { token, body: { atSec: 12 } });
+        assert.equal(rt.status, 200);
+        assert.equal(rt.json.ok, true);
+
+        // Bulk delete & then delete now-empty folder
+        const del = await call('POST', '/api/vault/files/delete', { token, body: { ids: [clip.id] } });
+        assert.equal(del.status, 200);
+        assert.equal(del.json.deleted, 1);
+        assert.equal((await call('DELETE', '/api/vault/folders?folder=Vaulted', { token })).status, 200);
+
+        // Settings autolockMin
+        const stRes = await call('POST', '/api/vault/settings', { token, body: { autolockMin: 25 } });
+        assert.equal(stRes.status, 200);
+        assert.equal(stRes.json.autolockMin, 25);
+        assert.equal((await call('GET', '/api/vault/status', { token })).json.autolockMin, 25);
+
+        assert.ok(audits.every((a) => a[3] === null || a[3] === undefined), 'activity log never holds names');
+    } finally {
+        srv.close();
+    }
+});

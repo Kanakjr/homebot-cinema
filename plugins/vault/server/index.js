@@ -43,9 +43,13 @@ function register(ctx, { now = () => Date.now(), run, timers = true } = {}) {
     if (clash) return ctx.disable(`VAULT_DIR overlaps ${clash} (MEDIA_ROOTS or a library folder): keep the locked folder separate`);
 
     ctx.db.migrate(MIGRATIONS);
-    const autolockMin = Math.min(Math.max(ctx.config.int('VAULT_AUTOLOCK_MIN', 10), 1), 240);
+    const defaultAutolock = Math.min(Math.max(ctx.config.int('VAULT_AUTOLOCK_MIN', 10), 1), 240);
     const data = ctx.dataDir();
     const store = createStore({ raw: ctx.db.raw, root, now });
+    const cfg = store.config();
+    const autolockMin = (cfg && Number.isInteger(cfg.autolock_min) && cfg.autolock_min >= 1 && cfg.autolock_min <= 240)
+        ? cfg.autolock_min
+        : defaultAutolock;
     const sessions = createSessions({ secret: loadSecret(data), now, idleMs: autolockMin * 60 * 1000 });
     // thumbnails live on the locked drive (hidden, skipped by the scan), never in data/: backups of data/ may go to the cloud
     const thumbs = createThumbs({ dir: path.join(root, THUMBS_DIR), store, ...(run ? { run } : {}), log: ctx.log });
