@@ -16,7 +16,8 @@ function usePlayResolve() {
         if (!id || !type) return false;
         setResolving(true);
         try {
-            const params = new URLSearchParams({ id, type });
+            // live=1: the server checks the swarms before choosing (only here, on a click: a check starts the torrent)
+            const params = new URLSearchParams({ id, type, live: '1' });
             if (videoId) params.set('videoId', videoId);
             if (season !== null && season !== undefined) params.set('season', season);
             if (episode !== null && episode !== undefined) params.set('episode', episode);

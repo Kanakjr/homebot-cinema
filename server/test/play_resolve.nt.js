@@ -207,3 +207,32 @@ test('resolve plays with the playback profile: a well-seeded 4K over 1080p, not 
     assert.equal(res.action, 'play');
     assert.equal(res.stream.infoHash, '2'.repeat(40));
 });
+
+test('resolve with live: true checks swarms before choosing; the page-load lookup never probes', async () => {
+    const streams = [
+        { name: 'A\n4k', title: 'Movie.2160p.WEB-DL.DV.HDR.HEVC\n👤 968 💾 29 GB', infoHash: '1'.repeat(40), fileIdx: 0 },
+        { name: 'A\n4k', title: 'Movie.2160p.BluRay.HDR.HEVC\n👤 60 💾 28 GB', infoHash: '2'.repeat(40), fileIdx: 0 },
+        { name: 'A\n1080p', title: 'Movie.1080p.WEB-DL.x264\n👤 900 💾 4 GB', infoHash: '3'.repeat(40), fileIdx: 0 },
+    ];
+    const fetchImpl = async () => ({ ok: true, json: async () => ({ streams }) });
+    const { BUILTIN, normalizeProfile } = require('../grabber/quality');
+    const grabberStore = { getPlayDefault: () => ({ name: 'Best Available', config: normalizeProfile(BUILTIN.find((b) => b.key === 'best-available').config) }) };
+    let verdicts = { 1: 'slow', 2: 'good', 3: 'good' };
+    const probed = [];
+    const probe = async (hash) => { probed.push(hash[0]); return { verdict: verdicts[hash[0]] }; };
+    const resolver = createPlayResolver({ streamAddonUrl: 'http://addon.test', fetchImpl, grabberStore, probe });
+
+    const label = await resolver.resolve({ profileId: 'p1', id: 'tt0111161', type: 'movie', videoId: 'tt0111161' });
+    assert.equal(label.stream.infoHash, '1'.repeat(40), 'without live: the profile pick, unchecked');
+    assert.equal(probed.length, 0, 'the label lookup on page load starts no torrent');
+
+    const played = await resolver.resolve({ profileId: 'p1', id: 'tt0111161', type: 'movie', videoId: 'tt0111161', live: true });
+    assert.equal(played.action, 'play');
+    assert.equal(played.stream.infoHash, '2'.repeat(40));
+    assert.equal(played.swarm, 'good');
+
+    verdicts = { 1: 'dead', 2: 'dead', 3: 'dead' };
+    const dead = await resolver.resolve({ profileId: 'p1', id: 'tt0111161', type: 'movie', videoId: 'tt0111161', live: true });
+    assert.equal(dead.action, 'browse', 'every swarm dead: show the stream list instead of a player that never starts');
+    assert.equal(dead.swarm, 'dead');
+});

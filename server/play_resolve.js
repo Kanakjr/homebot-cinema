@@ -4,6 +4,7 @@
 // and provides the one-click primary play action button metadata.
 
 const { pickBest } = require('./grabber/quality');
+const { choosePlayable } = require('./grabber/swarm_probe');
 
 const ID_RE = /^tt\d+$/;
 
@@ -32,13 +33,14 @@ function parseNonNegInt(val, name) {
     return Number(s);
 }
 
-function createPlayResolver({ library, upnext, grabberStore, streamAddonUrl, fetchImpl = fetch }) {
+// probe: (infoHash, fileIdx) => Promise<{ verdict }>, the swarm probe; only used when resolve() gets live: true
+function createPlayResolver({ library, upnext, grabberStore, streamAddonUrl, probe = null, fetchImpl = fetch }) {
     function streamAddonBase() {
         const u = streamAddonUrl || process.env.STREAM_ADDON_URL || '';
         return String(u).trim().replace(/\/manifest\.json$/i, '').replace(/\/+$/, '');
     }
 
-    async function resolve({ profileId, id, type, videoId, season, episode }) {
+    async function resolve({ profileId, id, type, videoId, season, episode, live = false }) {
         if (!ID_RE.test(String(id || ''))) {
             throw Object.assign(new Error('invalid_id'), { status: 400 });
         }
@@ -171,13 +173,25 @@ function createPlayResolver({ library, upnext, grabberStore, streamAddonUrl, fet
                         const qualityProfile = !grabberStore ? null
                             : (grabberStore.getPlayDefault ? grabberStore.getPlayDefault() : grabberStore.resolve(null));
                         let pickedStream = null;
+                        let swarm;
                         if (qualityProfile && qualityProfile.config) {
+                            let pick = null;
                             try {
-                                const pick = pickBest(qualityProfile.config, streams, type);
-                                if (pick && pick.picked && pick.picked.stream) {
-                                    pickedStream = pick.picked.stream;
+                                pick = pickBest(qualityProfile.config, streams, type);
+                            } catch (_) {
+                                pick = null;
+                            }
+                            if (pick && pick.picked && pick.picked.stream) {
+                                pickedStream = pick.picked.stream;
+                                // Play was pressed (not the page's label lookup): listed seeder counts are often stale,
+                                // so check the swarms and take the best release that really delivers data
+                                if (live && probe) {
+                                    const chosen = await choosePlayable(pick, probe);
+                                    swarm = chosen.verdict;
+                                    if (!chosen.picked) return { ...baseResult, action: 'browse', source: 'none', swarm };
+                                    pickedStream = chosen.picked.stream;
                                 }
-                            } catch (_) {}
+                            }
                         }
                         if (!pickedStream) {
                             pickedStream = streams[0];
@@ -188,6 +202,7 @@ function createPlayResolver({ library, upnext, grabberStore, streamAddonUrl, fet
                                 action: 'play',
                                 source: 'stream',
                                 stream: pickedStream,
+                                ...(swarm !== undefined ? { swarm } : {}),
                             };
                         }
                     }
@@ -220,6 +235,7 @@ function registerPlayRoutes(app, { resolver, requireProfile }) {
                 videoId: videoId ? String(videoId) : undefined,
                 season: parseNonNegInt(season, 'season'),
                 episode: parseNonNegInt(episode, 'episode'),
+                live: req.query.live === '1', // only the Play click asks: a probe starts the torrent
             });
             res.json(result);
         } catch (e) {

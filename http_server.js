@@ -412,7 +412,7 @@ upnextApi.registerUpNextRoutes(app, { upnext: upnextService, requireProfile: pro
 
 // Play resolver: 1-click play for hero banner and title detail pages
 const playResolve = require('./server/play_resolve');
-const playResolver = playResolve.createPlayResolver({ library, upnext: upnextService, grabberStore: qualityStore, streamAddonUrl: process.env.STREAM_ADDON_URL });
+const playResolver = playResolve.createPlayResolver({ library, upnext: upnextService, grabberStore: qualityStore, streamAddonUrl: process.env.STREAM_ADDON_URL, probe: swarmProbe.probe });
 playResolve.registerPlayRoutes(app, { resolver: playResolver, requireProfile: profileApi.requireProfile });
 
 // TMDB client: a core service (smart filters and the AI copilot use it). Without TMDB_API_KEY it reports "not configured".
