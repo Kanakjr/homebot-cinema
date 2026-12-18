@@ -19,7 +19,7 @@ const str = (v) => (v === null || v === undefined ? '' : String(v));
 const numOrNull = (v) => (String(v).trim() === '' ? null : Number(v));
 const blank = () => ({
     name: '', description: '', order: [...ALL_QUALITIES], enabled: { '1080p': true, '720p': true },
-    sizes: {}, minSeeders: '5', hdr: 'any', codec: 'any', sizeBias: 'none', required: '', banned: '', preferred: ''
+    sizes: {}, minSeeders: '5', healthySeeders: '', hdr: 'any', codec: 'any', sizeBias: 'none', required: '', banned: '', preferred: ''
 });
 
 function toForm(p) {
@@ -32,7 +32,7 @@ function toForm(p) {
     }
     return {
         name: c.name, description: c.description || '', order, enabled: Object.fromEntries(c.qualities.map((q) => [q, true])), sizes,
-        minSeeders: str(c.minSeeders), hdr: c.hdr, codec: c.codec, sizeBias: c.sizeBias,
+        minSeeders: str(c.minSeeders), healthySeeders: str(c.healthySeeders), hdr: c.hdr, codec: c.codec, sizeBias: c.sizeBias,
         required: c.requiredKeywords.join(', '), banned: c.bannedKeywords.join(', '), preferred: c.preferredKeywords.join(', ')
     };
 }
@@ -46,6 +46,7 @@ function toBody(f) {
     }
     return {
         name: f.name, description: f.description, qualities, sizes, minSeeders: numOrNull(f.minSeeders) ?? 0,
+        healthySeeders: numOrNull(f.healthySeeders || ''),
         hdr: f.hdr, codec: f.codec, sizeBias: f.sizeBias,
         requiredKeywords: f.required, bannedKeywords: f.banned, preferredKeywords: f.preferred
     };
@@ -136,6 +137,10 @@ const QualityProfiles = ({ onError }) => {
         await api('PUT', '/api/grabber/default', { profileId: sel });
         await load(sel);
     }, 'Default profile updated');
+    const makePlayDefault = () => run(async () => {
+        await api('PUT', '/api/grabber/play-default', { profileId: sel });
+        await load(sel);
+    }, 'Playback profile updated');
     const runTest = () => run(async () => {
         setResult(await api('POST', '/api/grabber/test', { profileId: typeof sel === 'number' ? sel : undefined, ...test }));
     });
@@ -154,13 +159,13 @@ const QualityProfiles = ({ onError }) => {
     return (
         <>
             <div className={styles['hint']}>
-                {t('HOMEBOT_QP_HINT', 'Profiles decide which release the grabber picks — for the Save button and for Sentinel’s automatic downloads.\n                A release must pass every rule; among those that do, higher-ranked qualities and preferred keywords win.')}
+                {t('HOMEBOT_QP_HINT_PLAY', 'Profiles decide which release is picked. The Default profile is for downloads (the Save button, Sentinel, offline copies); the Playback profile orders the stream list and picks what Play starts. A release must pass every rule; among those that do, higher-ranked qualities and preferred keywords win.')}
             </div>
             <div className={styles['qp-layout']}>
                 <div className={styles['qp-list']}>
                     {data.profiles.map((p) => (
                         <button key={p.id} type="button" className={classnames(styles['qp-item'], { [styles['active']]: sel === p.id })} onClick={() => choose(p)}>
-                            <span className={styles['qp-name']}>{p.name}{p.isDefault ? <span className={styles['tag']}>{t('HOMEBOT_DEFAULT', 'Default')}</span> : null}</span>
+                            <span className={styles['qp-name']}>{p.name}{p.isDefault ? <span className={styles['tag']}>{t('HOMEBOT_DEFAULT', 'Default')}</span> : null}{p.isPlayDefault ? <span className={styles['tag']}>{t('HOMEBOT_PLAYBACK', 'Playback')}</span> : null}</span>
                             <span className={styles['qp-sub']}>{describe(p.config)}{p.builtin ? '' : ' · custom'}</span>
                         </button>
                     ))}
@@ -196,16 +201,21 @@ const QualityProfiles = ({ onError }) => {
 
                     <div className={styles['grid-3']}>
                         <Field label="Minimum seeders"><input className={styles['input']} type="number" min="0" value={form.minSeeders} onChange={(e) => set({ minSeeders: e.target.value })} /></Field>
+                        <Field label="Seeders to prefer the top quality" hint="The first quality wins only with at least this many seeders; with fewer (or unknown) it ranks under the next one. Empty: off.">
+                            <input className={styles['input']} type="number" min="0" placeholder="off" value={form.healthySeeders} onChange={(e) => set({ healthySeeders: e.target.value })} />
+                        </Field>
                         <Field label="HDR / Dolby Vision">
                             <select className={styles['input']} value={form.hdr} onChange={(e) => set({ hdr: e.target.value })}>{HDR.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
                         </Field>
+                    </div>
+                    <div className={styles['grid-3']}>
                         <Field label="Video codec">
                             <select className={styles['input']} value={form.codec} onChange={(e) => set({ codec: e.target.value })}>{CODEC.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
                         </Field>
+                        <Field label="File size preference">
+                            <select className={styles['input']} value={form.sizeBias} onChange={(e) => set({ sizeBias: e.target.value })}>{BIAS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+                        </Field>
                     </div>
-                    <Field label="File size preference">
-                        <select className={styles['input']} value={form.sizeBias} onChange={(e) => set({ sizeBias: e.target.value })}>{BIAS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-                    </Field>
 
                     <Field label="Must contain one of" hint="Comma separated, e.g. web-dl, x265. Leave empty for no requirement.">
                         <textarea className={styles['input']} rows={2} value={form.required} onChange={(e) => set({ required: e.target.value })} />
@@ -220,6 +230,7 @@ const QualityProfiles = ({ onError }) => {
                     <div className={styles['qp-actions']}>
                         <button type="button" className={styles['btn-white']} disabled={busy || !form.name.trim()} onClick={save}>{sel === 'new' ? 'Create profile' : 'Save changes'}</button>
                         {current && !current.isDefault ? <button type="button" className={styles['btn']} disabled={busy} onClick={makeDefault}>{t('HOMEBOT_MAKE_DEFAULT', 'Make default')}</button> : null}
+                        {current && !current.isPlayDefault ? <button type="button" className={styles['btn']} disabled={busy} onClick={makePlayDefault}>{t('HOMEBOT_USE_FOR_PLAYBACK', 'Use for playback')}</button> : null}
                         {current ? <button type="button" className={styles['btn']} disabled={busy} onClick={duplicate}>{t('HOMEBOT_DUPLICATE', 'Duplicate')}</button> : null}
                         {current && current.builtin ? <button type="button" className={styles['btn']} disabled={busy} onClick={reset}>{t('HOMEBOT_RESET_DEFAULTS', 'Reset to defaults')}</button> : null}
                         {current && !current.builtin ? <button type="button" className={classnames(styles['btn'], styles['danger'])} disabled={busy} onClick={remove}>{t('DELETE', 'Delete')}</button> : null}

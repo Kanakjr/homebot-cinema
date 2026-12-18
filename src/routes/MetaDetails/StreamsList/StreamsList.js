@@ -17,23 +17,10 @@ const styles = require('./styles');
 const { usePlatform, useProfile } = require('stremio/common');
 const { api } = require('stremio/common/serverApi');
 const { useQualityProfiles, toRawStream } = require('stremio/common/qualityProfile');
+const { sortBest } = require('./streamRanking');
 const { default: SeasonEpisodePicker } = require('../EpisodePicker');
 
 const ALL_ADDONS_KEY = 'ALL';
-
-// Rough ranking used until the profile preview arrives (and for the "Best" filter).
-const heuristicScore = (p) => {
-    if (!p) return 0;
-    let s = 0;
-    if (p.isCam) s -= 1000;
-    if (p.resolution === '1080p') s += 500;
-    else if (p.resolution === '4K') s += 450;
-    else if (p.resolution === '720p') s += 200;
-    if (p.hdr) s += 60;
-    if (typeof p.seeders === 'number') s += Math.min(p.seeders, 300);
-    if (p.sizeGB && p.sizeGB >= 1 && p.sizeGB <= 15) s += 40;
-    return s;
-};
 
 const StreamsList = ({ className, video, type, externalPlayerCallbackCanMarkWatched, onEpisodeSearch, ...props }) => {
     const { t } = useTranslation();
@@ -105,8 +92,8 @@ const StreamsList = ({ className, video, type, externalPlayerCallbackCanMarkWatc
             streamsByAddon[effectiveSelectedAddon].streams;
     }, [streamsByAddon, effectiveSelectedAddon]);
 
-    // How does each release fare under the selected quality profile? (server-side scoring)
-    const { selected: qualityProfile } = useQualityProfiles();
+    // How does each release fare under the playback profile (4K first when healthy)? Server-side scoring.
+    const { playback: qualityProfile } = useQualityProfiles();
     const [preview, setPreview] = React.useState(null);
     React.useEffect(() => {
         if (!qualityProfile || filteredStreams.length === 0) {
@@ -198,21 +185,7 @@ const StreamsList = ({ className, video, type, externalPlayerCallbackCanMarkWatc
         }
 
         if (filterPill === 'BEST') {
-            result = [...result].sort((a, b) => {
-                const score = (p) => {
-                    if (!p) return 0;
-                    let s = 0;
-                    if (p.isCam) s -= 1000;
-                    if (p.resolution === '1080p') s += 500;
-                    else if (p.resolution === '4K') s += 450;
-                    else if (p.resolution === '720p') s += 200;
-                    if (p.hdr) s += 60;
-                    if (typeof p.seeders === 'number') s += Math.min(p.seeders, 300);
-                    if (p.sizeGB && p.sizeGB >= 1 && p.sizeGB <= 15) s += 40;
-                    return s;
-                };
-                return score(b.parsed) - score(a.parsed);
-            }).slice(0, 5);
+            // the top five of the full ranking below
         } else if (filterPill === '4K') {
             result = result.filter(({ parsed }) => parsed?.resolution === '4K');
         } else if (filterPill === '1080P') {
@@ -239,16 +212,15 @@ const StreamsList = ({ className, video, type, externalPlayerCallbackCanMarkWatc
             });
         }
 
-        // Always best first: releases the selected profile accepts, ranked by its score; the rest follow.
-        // Until the server's preview arrives, a quick local ranking is used. Sorting is stable, so ties keep addon order.
-        const HEALTH_ADJ = { good: 300, slow: 0, dead: -5e5 };
-        const rank = ({ stream, parsed }) => {
-            const m = matchByStream ? matchByStream.get(stream) : null;
-            const h = stream.infoHash ? health[stream.infoHash.toLowerCase()] : null;
-            return (m ? (m.accepted ? 1e6 : 0) + m.score : heuristicScore(parsed)) + (h ? HEALTH_ADJ[h.verdict] || 0 : 0);
-        };
-        return [...result].sort((a, b) => rank(b) - rank(a)).map(({ stream }) => stream);
-    }, [filteredStreams, filterPill, searchQuery, hideCam, matchByStream, health]);
+        // Always best first: releases the playback profile accepts, ranked by its score and the live swarm check; the
+        // rest follow. Until the server's preview arrives, a quick local ranking is used (streamRanking.js).
+        const sorted = sortBest(result, {
+            matchOf: (stream) => (matchByStream ? matchByStream.get(stream) : null),
+            verdictOf: (stream) => (stream.infoHash && health[stream.infoHash.toLowerCase()] ? health[stream.infoHash.toLowerCase()].verdict : undefined),
+            healthySeeders: qualityProfile && qualityProfile.config ? qualityProfile.config.healthySeeders || undefined : undefined,
+        });
+        return (filterPill === 'BEST' ? sorted.slice(0, 5) : sorted).map(({ stream }) => stream);
+    }, [filteredStreams, filterPill, searchQuery, hideCam, matchByStream, health, qualityProfile]);
 
     // the release to play first: the top acceptable one whose swarm is not known to be dead
     const bestStream = React.useMemo(() => (matchByStream ? displayStreams.find((st) => {

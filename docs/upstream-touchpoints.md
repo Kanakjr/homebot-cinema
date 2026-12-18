@@ -20,7 +20,7 @@ upstream `development` (43 commits ahead of beta.42) is described in docs/upstre
 |---|---|---|
 | `http_server.js` | 632 | Our backend entry (upstream has a tiny static server here). Core wiring only; features live in server/ and plugins/. |
 | `src/routes/MetaDetails/StreamsList/Stream/styles.less` | 327 | Same; Phase 2: all hard-coded #F27A24 → --primary-accent-color/rgb tokens; accent-foreground text on play and hover buttons; 4K badge colour. |
-| `src/routes/MetaDetails/StreamsList/StreamsList.js` | 279 | Quality-profile sort, swarm health, Save button (fork identity); Direct filter; "1 addon is still loading" (singular). |
+| `src/routes/MetaDetails/StreamsList/StreamsList.js` | 251 | Quality-profile sort by the household playback profile (ranking in our `streamRanking.js`), swarm health, Save button (fork identity); Direct filter; "1 addon is still loading" (singular). |
 | `README.md` | 316 | Project README. |
 | `src/routes/MetaDetails/StreamsList/Stream/Stream.js` | 137 | Release details, swarm badge. |
 | `src/routes/Player/Player.js` | 253 | Server library playback, HUD notices, external player links; slot playerOverlays (incl. `subtitlesOn`, `subtitleSource`, `reportPlaybackNav` queue/auto-next hook), plugin subtitle sources (`usePluginSubtitleSources`), Up Next at the credits start and seek-bar marks a plugin reports (skip intro); Escape closes an open menu/drawer before leaving the player; one Audio & subtitles panel (`AudioSubtitlesMenu`); clean YouTube-style `0–9` / `Home` / `End` jumps and deduplicated `J`/`L` & `,`/`.` hotkeys. |

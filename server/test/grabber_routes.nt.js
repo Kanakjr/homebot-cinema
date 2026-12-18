@@ -32,14 +32,50 @@ async function boot({ probeMany } = {}) {
     return { call, store, added, db, close: () => server.close() };
 }
 
-test('built-in profiles are seeded once, with HD Balanced as the default', async () => {
+test('built-in profiles are seeded once, with HD Balanced for downloads and Best Available for playback', async () => {
     const t = await boot();
     new QualityStore(t.db); // a second start must not duplicate
     const { profiles } = (await t.call('GET', '/api/grabber/profiles')).json;
     assert.equal(profiles.length, BUILTIN.length);
     assert.deepEqual(profiles.map((p) => p.key), BUILTIN.map((b) => b.key));
     assert.equal(profiles.find((p) => p.isDefault).key, 'hd-balanced');
+    assert.equal(profiles.find((p) => p.isPlayDefault).key, 'best-available');
+    assert.equal(profiles.filter((p) => p.isPlayDefault).length, 1);
+    assert.equal(t.store.getPlayDefault().key, 'best-available');
     assert.ok(profiles.every((p) => p.builtin));
+    t.close();
+});
+
+test('an existing install gets the playback default once; downloads and later admin choices are left alone', async () => {
+    const t = await boot();
+    // simulate an install from before the playback default: no setting, no Best Available row
+    t.db.raw.prepare("DELETE FROM settings WHERE key = 'default_play_quality_profile'").run();
+    t.db.raw.prepare("DELETE FROM quality_profiles WHERE key = 'best-available'").run();
+    const ultra = t.store.list().find((p) => p.key === '4k-ultra');
+    t.store.setDefault(ultra.id); // an admin had picked a download default
+    const upgraded = new QualityStore(t.db);
+    assert.equal(upgraded.getPlayDefault().key, 'best-available');
+    assert.equal(upgraded.getDefault().key, '4k-ultra', 'the download default is untouched');
+    // an admin's playback choice survives the next start
+    const balanced = upgraded.list().find((p) => p.key === 'hd-balanced');
+    upgraded.setPlayDefault(balanced.id);
+    assert.equal(new QualityStore(t.db).getPlayDefault().key, 'hd-balanced');
+    t.close();
+});
+
+test('choosing the playback profile is admin-only; deleting it falls back to Best Available', async () => {
+    const t = await boot();
+    const body = { name: 'Movie night', qualities: ['4K'], minSeeders: 50, sizes: {} };
+    const id = (await t.call('POST', '/api/grabber/profiles', { body, admin: true })).json.id;
+    assert.equal((await t.call('PUT', '/api/grabber/play-default', { body: { profileId: id } })).status, 403);
+    assert.equal((await t.call('PUT', '/api/grabber/play-default', { body: { profileId: 99999 }, admin: true })).status, 404);
+    assert.equal((await t.call('PUT', '/api/grabber/play-default', { body: { profileId: id }, admin: true })).status, 200);
+    assert.equal(t.store.getPlayDefault().id, id);
+    assert.equal(t.store.getDefault().key, 'hd-balanced', 'the download default does not move with it');
+    const { profiles } = (await t.call('GET', '/api/grabber/profiles')).json;
+    assert.equal(profiles.find((p) => p.isPlayDefault).id, id);
+    assert.equal((await t.call('DELETE', `/api/grabber/profiles/${id}`, { admin: true })).status, 200);
+    assert.equal(t.store.getPlayDefault().key, 'best-available');
     t.close();
 });
 

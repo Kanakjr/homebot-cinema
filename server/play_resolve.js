@@ -167,7 +167,9 @@ function createPlayResolver({ library, upnext, grabberStore, streamAddonUrl, fet
                     const data = await res.json();
                     const streams = (data && Array.isArray(data.streams)) ? data.streams : [];
                     if (streams.length > 0) {
-                        const qualityProfile = grabberStore ? grabberStore.resolve(null) : null;
+                        // the playback profile (4K first when healthy), not the one downloads use
+                        const qualityProfile = !grabberStore ? null
+                            : (grabberStore.getPlayDefault ? grabberStore.getPlayDefault() : grabberStore.resolve(null));
                         let pickedStream = null;
                         if (qualityProfile && qualityProfile.config) {
                             try {

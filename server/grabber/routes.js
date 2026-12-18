@@ -70,6 +70,14 @@ function registerGrabberRoutes(app, { store, requireAdmin, requireProfile, downl
             res.json({ success: true });
         } catch (e) { fail(res, e); }
     });
+    // the profile that orders the stream list and picks what one-click Play starts (downloads keep their own default)
+    app.put('/api/grabber/play-default', requireAdmin, (req, res) => {
+        try {
+            store.setPlayDefault(req.body && req.body.profileId);
+            db.audit(req.login.email, null, 'quality.play_default', { id: req.body.profileId });
+            res.json({ success: true });
+        } catch (e) { fail(res, e); }
+    });
 
     // How would these streams fare under a profile? (marks "best match" in the stream list)
     app.post('/api/grabber/preview', (req, res) => {
