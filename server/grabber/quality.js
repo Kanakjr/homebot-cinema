@@ -9,6 +9,10 @@ const HDR_MODES = ['any', 'prefer', 'require', 'avoid'];
 const CODEC_MODES = ['any', 'prefer-hevc', 'prefer-h264', 'avoid-hevc'];
 const SIZE_BIAS = ['none', 'larger', 'smaller'];
 const SOURCE_RANK = { Remux: 40, BluRay: 30, 'WEB-DL': 25, WEBRip: 15, HDTV: 5, DVD: 0 };
+// A release in the profile's top quality whose swarm is weak drops by one quality tier plus 700, more than the
+// bonuses (preferred words, HDR, codec, source, seeders, size) of a profile with a few preferred words add up to, so
+// a release of the next quality ranks above it.
+const WEAK_SWARM_DROP = 1700;
 // release groups / tags that are never what anyone wants
 const ALWAYS_BANNED = ['hdcam', 'camrip', 'telesync', 'hdts', 'hdtc', '3d', 'sbs', 'hsbs'];
 
@@ -64,6 +68,8 @@ function normalizeProfile(input) {
             return [q, { movie: sizeRange(per.movie, `${q} movie`), episode: sizeRange(per.episode, `${q} episode`) }];
         })),
         minSeeders: num(b.minSeeders, 'Minimum seeders', { max: 100000, allowNull: false }),
+        // optional: the top quality keeps its priority only with at least this many seeders
+        healthySeeders: num(b.healthySeeders, 'Seeders to prefer the top quality', { max: 100000 }),
         requiredKeywords: words(b.requiredKeywords, 'Required keywords'),
         bannedKeywords: words(b.bannedKeywords, 'Banned keywords'),
         preferredKeywords: words(b.preferredKeywords, 'Preferred keywords'),
@@ -100,8 +106,16 @@ function evaluate(profile, info, kind = 'movie') {
     if (reasons.length) return { accepted: false, score: 0, reasons };
 
     // ---- ranking among acceptable releases ----
-    let score = (profile.qualities.length - profile.qualities.indexOf(info.resolution)) * 1000;
+    const tier = profile.qualities.indexOf(info.resolution);
+    let score = (profile.qualities.length - tier) * 1000;
     const notes = [];
+    // "4K with a good swarm first": the top quality with few (or unknown) seeders ranks below the next quality.
+    // A big file on a thin swarm buffers; a smaller one plays. Lower qualities keep their order as before.
+    const healthy = profile.healthySeeders;
+    if (healthy && tier === 0 && profile.qualities.length > 1 && !(info.seeders !== null && info.seeders >= healthy)) {
+        score -= WEAK_SWARM_DROP;
+        notes.push(info.seeders === null ? `seeders unknown, ${profile.qualities[tier + 1]} preferred` : `only ${info.seeders} seeders, ${profile.qualities[tier + 1]} preferred`);
+    }
     const hits = profile.preferredKeywords.filter((w) => info.text.includes(w));
     if (hits.length) { score += hits.length * 60; notes.push(`preferred: ${hits.join(', ')}`); }
     if (profile.hdr === 'prefer' && info.hdr) { score += 120; notes.push(info.hdr); }
@@ -195,7 +209,25 @@ const BUILTIN = [
             preferredKeywords: ['x265', 'hevc'], bannedKeywords: KW_BANNED, requiredKeywords: [],
         },
     },
+    {
+        key: 'best-available',
+        config: {
+            name: 'Best Available (4K first)',
+            description: 'For playing: 4K when its swarm is healthy (25+ seeders), otherwise 1080p, then 720p. HDR preferred; sizes that stream well.',
+            qualities: ['4K', '1080p', '720p'],
+            sizes: {
+                '4K': { movie: { minGB: 3, maxGB: 40 }, episode: { minGB: 0.6, maxGB: 12 } },
+                '1080p': { movie: { minGB: 0.8, maxGB: 20 }, episode: { minGB: 0.2, maxGB: 5 } },
+                '720p': { movie: { minGB: 0.4, maxGB: 6 }, episode: { minGB: 0.1, maxGB: 2 } },
+            },
+            minSeeders: 5, healthySeeders: 25, hdr: 'prefer', codec: 'any', sizeBias: 'none',
+            preferredKeywords: ['web-dl', 'bluray', 'atmos'], bannedKeywords: KW_BANNED, requiredKeywords: [],
+        },
+    },
 ];
+// what downloads use (Save, Sentinel, offline) when nothing else is chosen
 const DEFAULT_KEY = 'hd-balanced';
+// what picks the stream to play (stream list order, one-click Play) when nothing else is chosen
+const PLAY_DEFAULT_KEY = 'best-available';
 
-module.exports = { RESOLUTIONS, HDR_MODES, CODEC_MODES, SIZE_BIAS, BUILTIN, DEFAULT_KEY, normalizeProfile, evaluate, pickBest, kindOf };
+module.exports = { RESOLUTIONS, HDR_MODES, CODEC_MODES, SIZE_BIAS, BUILTIN, DEFAULT_KEY, PLAY_DEFAULT_KEY, WEAK_SWARM_DROP, normalizeProfile, evaluate, pickBest, kindOf };

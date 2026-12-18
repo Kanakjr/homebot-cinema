@@ -43,7 +43,9 @@ function select(id) {
     listeners.forEach((fn) => fn());
 }
 
-// { profiles, selected, select, reload }
+// { profiles, selected, playback, select, reload }
+// `selected` is what Save downloads with (picked in the download bar, remembered on this device, else the household
+// download default); `playback` orders the stream list: the household playback profile (4K first when healthy).
 function useQualityProfiles() {
     const [, bump] = React.useReducer((n) => n + 1, 0);
     React.useEffect(() => {
@@ -54,7 +56,8 @@ function useQualityProfiles() {
     const profiles = cache ? cache.profiles : [];
     const id = readSelected();
     const selected = profiles.find((p) => p.id === id) || profiles.find((p) => p.isDefault) || profiles[0] || null;
-    return { profiles, selected, select, reload: () => load(true) };
+    const playback = profiles.find((p) => p.isPlayDefault) || selected;
+    return { profiles, selected, playback, select, reload: () => load(true) };
 }
 
 // stremio-core groups streams per addon: [{ addon, content: { type: 'Ready', content: [stream] } }]

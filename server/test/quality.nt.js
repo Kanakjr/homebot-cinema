@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { parseStreamInfo } = require('../grabber/stream_info');
-const { BUILTIN, normalizeProfile, evaluate, pickBest } = require('../grabber/quality');
+const { BUILTIN, PLAY_DEFAULT_KEY, normalizeProfile, evaluate, pickBest } = require('../grabber/quality');
 
 const st = (title, name = 'StreamAddon') => ({ name, title });
 const profile = (key) => normalizeProfile(BUILTIN.find((b) => b.key === key).config);
@@ -137,9 +137,10 @@ test('normalizeProfile validates input and tidies keywords', () => {
 });
 
 test('all built-in profiles are valid and distinct', () => {
-    assert.equal(BUILTIN.length, 5);
+    assert.equal(BUILTIN.length, 6);
     for (const b of BUILTIN) assert.doesNotThrow(() => normalizeProfile(b.config), b.key);
-    assert.equal(new Set(BUILTIN.map((b) => b.key)).size, 5);
+    assert.equal(new Set(BUILTIN.map((b) => b.key)).size, 6);
+    assert.ok(BUILTIN.some((b) => b.key === PLAY_DEFAULT_KEY), 'the playback default is a built-in');
 });
 
 test('size limits are per quality: a 4K minimum does not apply to the 1080p fallback', () => {
@@ -151,4 +152,63 @@ test('size limits are per quality: a 4K minimum does not apply to the 1080p fall
     const small4k = parseStreamInfo(st('M.2026.2160p.WEB-DL.HDR\n👤 100 💾 1.5 GB'));
     assert.match(evaluate(p, small4k, 'movie').reasons[0], /under the 3 GB minimum/);
     assert.deepEqual(Object.keys(profile('4k-ultra').sizes), ['4K'], 'only allowed qualities carry size rules');
+});
+
+// ---- Best Available (4K first): 4K wins only with a healthy swarm ----
+const rel = (title) => st(title, 'StreamAddon');
+const K_HEALTHY = rel('Example.Movie.2026.2160p.WEB-DL.DDP5.1.DV.HDR.HEVC-GRPD\n👤 140 💾 18 GB');
+const K_WEAK = rel('Example.Movie.2026.2160p.WEB-DL.DDP5.1.Atmos.DV.HDR.HEVC-GRPE\n👤 9 💾 22 GB');
+const K_UNKNOWN = rel('Example.Movie.2026.2160p.BluRay.HDR.HEVC-GRPF\n💾 25 GB');
+const HD_HEALTHY = rel('Example.Movie.2026.1080p.WEB-DL.DDP5.1.H.264-GRPA\n👤 900 💾 6 GB');
+const HD_WEAK = rel('Example.Movie.2026.1080p.WEBRip.x264-GRPB\n👤 6 💾 2 GB');
+
+test('Best Available: a well-seeded 4K beats every 1080p', () => {
+    const r = pickBest(profile('best-available'), [HD_HEALTHY, K_WEAK, K_HEALTHY, HD_WEAK], 'movie');
+    assert.equal(r.picked.stream, K_HEALTHY);
+    assert.equal(r.picked.info.resolution, '4K');
+});
+
+test('Best Available: a 4K with few or unknown seeders ranks below a healthy 1080p, and says why', () => {
+    const r = pickBest(profile('best-available'), [K_WEAK, K_UNKNOWN, HD_HEALTHY], 'movie');
+    assert.equal(r.picked.stream, HD_HEALTHY);
+    assert.match(r.results[0].reasons.join(' '), /only 9 seeders, 1080p preferred/);
+    assert.match(r.results[1].reasons.join(' '), /seeders unknown, 1080p preferred/);
+    assert.ok(r.results[0].accepted && r.results[1].accepted, 'still acceptable, just ranked lower');
+});
+
+test('Best Available: the weak-swarm drop outweighs the bonuses (HDR, Atmos, BluRay) a 4K can collect', () => {
+    const p = profile('best-available');
+    const loaded = parseStreamInfo(rel('M.2026.2160p.BluRay.WEB-DL.Atmos.DV.HDR.HEVC\n👤 24 💾 30 GB'));
+    const plain = parseStreamInfo(rel('M.2026.1080p.HDTV.x264\n👤 5 💾 2 GB'));
+    assert.ok(evaluate(p, loaded, 'movie').score < evaluate(p, plain, 'movie').score);
+});
+
+test('Best Available: the rule guards the top quality only, a thin 1080p still beats a busy 720p', () => {
+    const thin1080 = rel('Example.Movie.2026.1080p.WEB-DL.x264\n👤 7 💾 3 GB');
+    const busy720 = rel('Example.Movie.2026.720p.WEB-DL.x264\n👤 800 💾 1.2 GB');
+    const r = pickBest(profile('best-available'), [busy720, thin1080], 'movie');
+    assert.equal(r.picked.stream, thin1080);
+    assert.ok(!r.picked.reasons.some((x) => /preferred$/.test(x) && /seeders/.test(x)));
+});
+
+test('Best Available: a weak 4K is still taken when nothing else fits; episodes use episode sizes', () => {
+    assert.equal(pickBest(profile('best-available'), [K_WEAK, G], 'movie').picked.stream, K_WEAK);
+    const ep4k = rel('Show.S01E01.2160p.WEB-DL.DV.HDR.HEVC\n👤 60 💾 6 GB');
+    const ep1080 = rel('Show.S01E01.1080p.WEB-DL.x264\n👤 400 💾 1.5 GB');
+    assert.equal(pickBest(profile('best-available'), [ep1080, ep4k], 'series').picked.stream, ep4k);
+});
+
+test('profiles without the seeders rule keep their old order (4K Efficient takes a thin 4K over a busy 1080p)', () => {
+    const thin4k = rel('Example.Movie.2026.2160p.WEB-DL.HDR.HEVC\n👤 12 💾 9 GB');
+    const busy1080 = rel('Example.Movie.2026.1080p.WEB-DL.x265\n👤 2000 💾 2 GB');
+    assert.equal(profile('4k-efficient').healthySeeders, null);
+    assert.equal(pickBest(profile('4k-efficient'), [busy1080, thin4k], 'movie').picked.stream, thin4k);
+});
+
+test('normalizeProfile accepts an optional healthySeeders and rejects nonsense', () => {
+    const base = { name: 'x', qualities: ['4K', '1080p'], minSeeders: 0 };
+    assert.equal(normalizeProfile(base).healthySeeders, null);
+    assert.equal(normalizeProfile({ ...base, healthySeeders: '30' }).healthySeeders, 30);
+    assert.equal(normalizeProfile({ ...base, healthySeeders: '' }).healthySeeders, null);
+    assert.throws(() => normalizeProfile({ ...base, healthySeeders: -1 }), /Seeders to prefer the top quality/);
 });

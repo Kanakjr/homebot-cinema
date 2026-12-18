@@ -189,3 +189,21 @@ test('registerPlayRoutes handles HTTP requests and validation', async () => {
         server.close();
     }
 });
+
+test('resolve plays with the playback profile: a well-seeded 4K over 1080p, not the download default', async () => {
+    const streams = [
+        { name: 'A\n1080p', title: 'Movie.1080p.WEB-DL.x264\n👤 900 💾 4 GB', infoHash: '1'.repeat(40) },
+        { name: 'A\n4k', title: 'Movie.2160p.WEB-DL.HDR.HEVC\n👤 120 💾 16 GB', infoHash: '2'.repeat(40) },
+    ];
+    const fetchImpl = async () => ({ ok: true, json: async () => ({ streams }) });
+    const { BUILTIN, normalizeProfile } = require('../grabber/quality');
+    const cfg = (key) => normalizeProfile(BUILTIN.find((b) => b.key === key).config);
+    const grabberStore = {
+        resolve: () => ({ name: 'HD Balanced', config: cfg('hd-balanced') }),
+        getPlayDefault: () => ({ name: 'Best Available', config: cfg('best-available') }),
+    };
+    const resolver = createPlayResolver({ streamAddonUrl: 'http://addon.test', fetchImpl, grabberStore });
+    const res = await resolver.resolve({ profileId: 'p1', id: 'tt0111161', type: 'movie', videoId: 'tt0111161' });
+    assert.equal(res.action, 'play');
+    assert.equal(res.stream.infoHash, '2'.repeat(40));
+});
