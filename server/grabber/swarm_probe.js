@@ -162,4 +162,39 @@ async function chooseLive(result, probeMany, { top = 3 } = {}) {
     return { picked: live, health, checked: cands.length, allDead: cands.length > 0 && !live };
 }
 
-module.exports = { createSwarmProbe, chooseLive, HASH_RE };
+/**
+ * For pressing Play: the first of the best-ranked candidates whose swarm really delivers ('good'), checked in rank
+ * order and returned as soon as it is known, so a healthy top pick starts at once. Without a 'good' one: the first
+ * 'slow', then the first that could not be checked. Every candidate dead -> picked null. A candidate without an
+ * infoHash (a plain URL stream) cannot be probed and is taken as it comes. Probes still running at `budgetMs` count
+ * as unchecked. Candidates: the top `top`, plus the best of the next quality when the top ones share one quality
+ * (a healthy 1080p is the fallback for a 4K whose swarm turns out slow).
+ */
+async function choosePlayable(result, probe, { top = 3, budgetMs = 12000 } = {}) {
+    const ranked = result.results.filter((r) => r.accepted).sort((a, b) => b.score - a.score);
+    const cands = ranked.slice(0, top);
+    if (cands.length && cands.every((c) => c.info.resolution === cands[0].info.resolution)) {
+        const other = ranked.slice(top).find((c) => c.info.resolution !== cands[0].info.resolution);
+        if (other) cands.push(other);
+    }
+    const deadline = new Promise((r) => {
+        const t = setTimeout(() => r({ verdict: 'unknown', timedOut: true }), budgetMs);
+        if (t.unref) t.unref();
+    });
+    const pending = cands.map((c) => (c.stream.infoHash
+        ? Promise.race([Promise.resolve(probe(c.stream.infoHash, c.stream.fileIdx)).catch(() => ({ verdict: 'unknown' })), deadline])
+        : null));
+    const health = [];
+    for (let i = 0; i < cands.length; i++) {
+        if (!pending[i]) return { picked: cands[i], verdict: null, checked: i + 1 };
+        health[i] = await pending[i];
+        if (health[i].verdict === 'good') return { picked: cands[i], verdict: 'good', checked: i + 1 };
+    }
+    for (const v of ['slow', 'unknown']) {
+        const i = health.findIndex((h) => h && h.verdict === v);
+        if (i !== -1) return { picked: cands[i], verdict: v, checked: cands.length };
+    }
+    return { picked: null, verdict: cands.length ? 'dead' : null, checked: cands.length };
+}
+
+module.exports = { createSwarmProbe, chooseLive, choosePlayable, HASH_RE };

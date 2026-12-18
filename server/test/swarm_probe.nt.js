@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('http');
-const { createSwarmProbe, chooseLive } = require('../grabber/swarm_probe');
+const { createSwarmProbe, chooseLive, choosePlayable } = require('../grabber/swarm_probe');
 const { pickBest, BUILTIN, normalizeProfile } = require('../grabber/quality');
 
 const GOOD = 'a'.repeat(40);
@@ -164,4 +164,64 @@ test('each fresh verdict is logged once (cached repeats are not)', async () => {
     assert.equal(lines.length, 1);
     assert.match(lines[0], /^\[probe\] cccccccc\/2 dead: 0 KB in \d+\.\d s, peers 41, unchoked 0$/);
     s.close();
+});
+
+// ---- choosePlayable: what one-click Play starts ----
+const playProfile = normalizeProfile(BUILTIN.find((b) => b.key === 'best-available').config);
+const rel = (hash, title) => ({ name: 'StreamAddon', title, infoHash: hash.repeat(40).slice(0, 40), fileIdx: 0 });
+const K1 = rel('1', 'Movie.2026.2160p.WEB-DL.DV.HDR.HEVC\n👤 968 💾 29 GB');
+const K2 = rel('2', 'Movie.2026.2160p.BluRay.HDR.HEVC\n👤 60 💾 28 GB');
+const K3 = rel('3', 'Movie.2026.2160p.WEB-DL.HEVC\n👤 140 💾 12 GB');
+const HD = rel('4', 'Movie.2026.1080p.WEB-DL.x264\n👤 900 💾 6 GB');
+const fakeProbe = (verdicts, delays = {}) => {
+    const calls = [];
+    const fn = (hash) => {
+        calls.push(hash[0]);
+        return new Promise((r) => setTimeout(() => r({ verdict: verdicts[hash[0]] || 'good' }), delays[hash[0]] || 1));
+    };
+    fn.calls = calls;
+    return fn;
+};
+
+test('choosePlayable: the listed-seeders favourite whose swarm is slow loses to a 4K that delivers', async () => {
+    const r = pickBest(playProfile, [K1, K2, K3, HD], 'movie');
+    assert.equal(r.picked.stream, K1, 'by listed seeders alone K1 wins');
+    const out = await choosePlayable(r, fakeProbe({ 1: 'slow', 2: 'good', 3: 'good' }));
+    assert.equal(out.picked.stream, K2);
+    assert.equal(out.verdict, 'good');
+});
+
+test('choosePlayable: a good top pick starts at once, without waiting for slower probes further down', async () => {
+    const r = pickBest(playProfile, [K1, K2, K3, HD], 'movie');
+    const t0 = Date.now();
+    const out = await choosePlayable(r, fakeProbe({}, { 1: 5, 2: 400, 3: 400, 4: 400 }));
+    assert.equal(out.picked.stream, K1);
+    assert.ok(Date.now() - t0 < 300);
+});
+
+test('choosePlayable: when every 4K is slow or dead, a healthy 1080p is the fallback (it is always among the candidates)', async () => {
+    const r = pickBest(playProfile, [K1, K2, K3, HD], 'movie');
+    const probe = fakeProbe({ 1: 'slow', 2: 'dead', 3: 'slow', 4: 'good' });
+    const out = await choosePlayable(r, probe);
+    assert.equal(out.picked.stream, HD);
+    assert.deepEqual(probe.calls.sort(), ['1', '2', '3', '4']);
+});
+
+test('choosePlayable: no good one -> the best slow one; all dead -> nothing; probes past the budget count as unchecked', async () => {
+    const r = pickBest(playProfile, [K1, K2, K3, HD], 'movie');
+    assert.equal((await choosePlayable(r, fakeProbe({ 1: 'dead', 2: 'slow', 3: 'slow', 4: 'dead' }))).picked.stream, K2);
+    const none = await choosePlayable(r, fakeProbe({ 1: 'dead', 2: 'dead', 3: 'dead', 4: 'dead' }));
+    assert.equal(none.picked, null);
+    assert.equal(none.verdict, 'dead');
+    const late = await choosePlayable(r, fakeProbe({}, { 1: 500, 2: 500, 3: 500, 4: 500 }), { budgetMs: 50 });
+    assert.equal(late.picked.stream, K1);
+    assert.equal(late.verdict, 'unknown');
+});
+
+test('choosePlayable: a stream without a torrent hash cannot be probed and is taken in its rank', async () => {
+    const url = { name: 'StreamAddon', title: 'Movie.2026.2160p.WEB-DL.HDR\n👤 500 💾 20 GB', url: 'http://cdn.example/m.mkv' };
+    const r = pickBest(playProfile, [url, K2], 'movie');
+    const probe = fakeProbe({ 2: 'good' });
+    const out = await choosePlayable(r, probe);
+    assert.equal(out.picked.stream, url);
 });
