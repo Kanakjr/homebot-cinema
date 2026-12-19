@@ -405,3 +405,17 @@ test('remote multiplexes targets and commands onto core /api/events without cros
         await new Promise((r) => server.close(r));
     }
 });
+
+test('targets: connected is true only while the receiver stream is open', () => {
+    let t = 1000;
+    const reg = createTargetRegistry({ now: () => t });
+    reg.registerTarget({ targetId: 'mac', name: 'Mac' });
+    const listed = () => reg.listTargets().find((x) => x.id === 'mac');
+    assert.equal(listed().connected, false);
+    const res = createMockResponse();
+    reg.attachTargetStream('mac', res, { on: () => undefined });
+    assert.equal(listed().connected, true);
+    res.end(); // the app quit: stream closes
+    assert.equal(listed().connected, false);
+    assert.equal(listed().online, true); // still online for the TTL, which is why boards need `connected`
+});

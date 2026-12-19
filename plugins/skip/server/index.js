@@ -32,14 +32,13 @@ function register(ctx, { fetchImpl, chapterReader } = {}) {
         return chapters.read(p);
     }
 
-    ctx.app.get('/api/skip/segments', async (req, res) => {
-        res.set('Cache-Control', 'private, no-store');
-        const rawId = req.query.videoId;
+    // One lookup for the route and for other plugins (the HomeBot companion bridge shows SKIP INTRO on its board).
+    // Returns null for bad input, else { segments, introdb }.
+    async function lookup(rawId, file) {
         const id = rawId === undefined || rawId === '' ? null : parseVideoId(rawId);
-        if (rawId && !id) return res.status(400).json({ error: 'bad_video_id' });
-        const fromFile = await fileSegments(req.query.file);
-        if (fromFile === null) return res.status(400).json({ error: 'bad_file' });
-
+        if (rawId && !id) return null;
+        const fromFile = await fileSegments(file);
+        if (fromFile === null) return null;
         let fromDb = [];
         let introdb = introDb ? 'none' : 'off';
         if (id && introDb) {
@@ -52,10 +51,20 @@ function register(ctx, { fetchImpl, chapterReader } = {}) {
                 ctx.log.warn(`IntroDB lookup failed for ${rawId}: ${e.message}`);
             }
         }
-        res.json({ segments: mergeSegments(fromFile, fromDb), introdb });
+        return { segments: mergeSegments(fromFile, fromDb), introdb };
+    }
+
+    ctx.app.get('/api/skip/segments', async (req, res) => {
+        res.set('Cache-Control', 'private, no-store');
+        const rawId = req.query.videoId;
+        if (rawId !== undefined && rawId !== '' && !parseVideoId(rawId)) return res.status(400).json({ error: 'bad_video_id' });
+        const r = await lookup(rawId, req.query.file);
+        if (!r) return res.status(400).json({ error: 'bad_file' });
+        res.json(r);
     });
 
-    return {};
+    // Export for other plugins: ctx.plugins.get('skip').segments('tt0944947:1:2') -> { segments, introdb } | null
+    return { segments: (videoId, file) => lookup(videoId, file) };
 }
 
 module.exports = { register, DEFAULT_INTRODB_URL };

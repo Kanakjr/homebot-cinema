@@ -75,6 +75,9 @@ function createTargetRegistry({ now = Date.now, ttlMs = TARGET_TTL_MS } = {}) {
             state: target.state || 'idle',
             nowPlaying: target.nowPlaying || null,
             online: !!target.res || (now() - target.lastSeen < ttlMs),
+            // The receiver's event stream is open right now (false the moment the app quits, while
+            // `online` stays true for the TTL). The HomeBot board uses it to leave Cinema mode at once.
+            connected: !!target.res,
             login: target.login || null,
             profile: target.profile || null,
             activeControllers: activeControllersList,

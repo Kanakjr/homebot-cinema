@@ -241,3 +241,17 @@ test('an IntroDB outage answers with no segments instead of failing playback', a
         assert.deepEqual(await r.json(), { segments: [], introdb: 'error' });
     });
 });
+
+test('export segments(videoId): same answer as the route, for other plugins (HomeBot board)', async () => {
+    const app = express();
+    const db = openDb(':memory:', ':memory:');
+    const fake = fakeIntroDb({ 'tt9:2:3': { intro: seg(60, 92) } });
+    const { ctx } = fakeCtx({ id: 'skip', app, db, services: { library: { filePath: () => null } } });
+    const api = register(ctx, { fetchImpl: fake.fetchImpl, chapterReader: { read: async () => [] } });
+    const r = await api.segments('tt9:2:3');
+    assert.equal(r.introdb, 'found');
+    assert.deepEqual(r.segments.map((s) => [s.type, s.start, s.end]), [['intro', 60, 92]]);
+    assert.equal(await api.segments('not-an-id'), null);
+    await api.segments('tt9:2:3');
+    assert.equal(fake.calls.length, 1); // cached like the route
+});
