@@ -2,7 +2,7 @@
 // The brief injected into the copilot's system prompt every turn (GrowwTrader's "portfolio brief", for a cinema).
 // Titles only: no emails, profile names, PINs or file paths ever go to the model.
 
-const { parseHistory } = require('../../../server/sdk');
+const { parseHistory, savedItems } = require('../../../server/sdk');
 const ID_RE = /^tt\d+$/;
 const DAY = 24 * 3600 * 1000;
 
@@ -30,10 +30,7 @@ function createBrief({ raw, library, downloadsManager, sentinel, qualityStore, s
         try { return JSON.parse(row.json); } catch (_) { return null; }
     };
     const history = (profileId, limit) => parseHistory([readBucket(profileId, 'library'), readBucket(profileId, 'library_recent')], limit);
-    const savedCount = (profileId) => {
-        const b = readBucket(profileId, 'library');
-        return b && b.items ? Object.values(b.items).filter((i) => i && !i.removed && ID_RE.test(String(i._id))).length : 0;
-    };
+    const savedCount = (profileId) => savedItems(raw, profileId).filter((i) => ID_RE.test(String(i._id))).length;
 
     /** Returns { text, catalog }: the brief text, and the titles it mentions (id -> card data) so they can be shown as cards. */
     async function build({ profile, login }) {

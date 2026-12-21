@@ -8,6 +8,7 @@ const path = require('path');
 const P = require('./profiles');
 const { importUsers } = require('./migrate_users');
 const { cookieValue } = require('./auth');
+const { mergeLibrary, readLibrary } = require('./profile_library');
 
 const NAME_MAX = 24;
 const AVATAR_MAX_BYTES = 400 * 1024;
@@ -246,11 +247,23 @@ function registerProfileRoutes(app, { db, secret, dataPath, ownerName = '', admi
         res.json(out);
     });
 
+    // A browser posts everything it knows, which can be hours old (a tab left open), so it is merged, never written over
+    // what another device or the server itself saved in the meantime.
     app.post('/api/sync/library', requireProfile, (req, res) => {
         const now = new Date().toISOString();
-        for (const key of ['library', 'library_recent']) {
-            const v = req.body && req.body[key];
-            if (v && typeof v === 'object') putBlob.run(req.profile.id, key, JSON.stringify(v), now);
+        const incoming = req.body || {};
+        if (incoming.library || incoming.library_recent) {
+            const merged = mergeLibrary(readLibrary(raw, req.profile.id), incoming);
+            raw.exec('BEGIN'); // a title can move from one bucket to the other: save both or neither
+            try {
+                for (const key of ['library', 'library_recent']) {
+                    if (merged[key]) putBlob.run(req.profile.id, key, JSON.stringify(merged[key]), now);
+                }
+                raw.exec('COMMIT');
+            } catch (e) {
+                raw.exec('ROLLBACK');
+                throw e;
+            }
         }
         res.json({ success: true, updatedAt: now });
     });

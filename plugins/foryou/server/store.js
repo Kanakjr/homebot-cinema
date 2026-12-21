@@ -2,6 +2,8 @@
 // Local SQLite persistence for the "foryou" recommendation plugin.
 // All tables are prefixed with `foryou_` and versioned via ctx.db.migrate.
 
+const { savedItems } = require('../../../server/sdk');
+
 const ID_RE = /^tt\d{1,10}$/;
 
 const MIGRATIONS = [
@@ -141,7 +143,7 @@ function createStore({ raw, now = () => Date.now(), kidSafe }) {
         VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(profile_id, imdb_id) DO UPDATE SET type = excluded.type, signal = excluded.signal, updated_at = excluded.updated_at`);
     const delFeedback = raw.prepare('DELETE FROM foryou_feedback WHERE profile_id = ? AND imdb_id = ?');
-    const selBlob = raw.prepare('SELECT json, updated_at FROM profile_blobs WHERE profile_id = ? AND key = ?');
+    const selBlob = raw.prepare('SELECT updated_at FROM profile_blobs WHERE profile_id = ? AND key = ?');
     const selCache = raw.prepare('SELECT fingerprint, payload_json, built_at FROM foryou_cache WHERE cache_key = ?');
     const putCache = raw.prepare(`INSERT INTO foryou_cache (cache_key, fingerprint, payload_json, built_at)
         VALUES (?, ?, ?, ?)
@@ -282,28 +284,17 @@ function createStore({ raw, now = () => Date.now(), kidSafe }) {
     }
 
     function readSavedItems(profileId) {
-        const out = [];
-        const blobUpdated = [];
-        for (const key of ['library', 'library_recent']) {
-            const row = selBlob.get(profileId, key);
-            if (!row) continue;
-            blobUpdated.push(row.updated_at);
-            if (key !== 'library') continue;
-            const parsed = safeJson(row.json, null);
-            const items = parsed && parsed.items && typeof parsed.items === 'object' ? parsed.items : {};
-            for (const item of Object.values(items)) {
-                if (!item || item.removed || !ID_RE.test(String(item._id || ''))) continue;
-                if (item.type !== 'movie' && item.type !== 'series') continue;
-                out.push({
-                    id: item._id,
-                    type: item.type,
-                    name: String(item.name || '').slice(0, 120),
-                    poster: typeof item.poster === 'string' ? item.poster : null,
-                    mtime: Date.parse(item._mtime || '') || 0,
-                });
-            }
-        }
-        return { saved: out, blobStamp: blobUpdated.join('|') };
+        const saved = savedItems(raw, profileId)
+            .filter((item) => ID_RE.test(String(item._id || '')) && (item.type === 'movie' || item.type === 'series'))
+            .map((item) => ({
+                id: item._id,
+                type: item.type,
+                name: String(item.name || '').slice(0, 120),
+                poster: typeof item.poster === 'string' ? item.poster : null,
+                mtime: Date.parse(item._mtime || '') || 0,
+            }));
+        const blobStamp = ['library', 'library_recent'].map((key) => selBlob.get(profileId, key)).filter(Boolean).map((row) => row.updated_at).join('|');
+        return { saved, blobStamp };
     }
 
     function getCache(cacheKey, fingerprint, maxAgeMs) {

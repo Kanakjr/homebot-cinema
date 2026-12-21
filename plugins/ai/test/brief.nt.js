@@ -12,13 +12,13 @@ const lib = (id, name, type, state, extra = {}) => ({ _id: id, name, type, poste
 const recent = {
     uid: null,
     items: {
-        tt1: lib('tt1', 'Finished Movie', 'movie', { lastWatched: day(3), timeOffset: 7000, duration: 7200, timesWatched: 1 }),
-        tt2: lib('tt2', 'Half Watched', 'movie', { lastWatched: day(1), timeOffset: 1800, duration: 7200 }),
+        tt1: lib('tt1', 'Finished Movie', 'movie', { lastWatched: day(3), timeOffset: 7000, duration: 7200, timesWatched: 1 }, { temp: true }),
+        tt2: lib('tt2', 'Half Watched', 'movie', { lastWatched: day(1), timeOffset: 1800, duration: 7200 }, { temp: true }),
         tt3: lib('tt3', 'Silo', 'series', { lastWatched: day(0), timeOffset: 1000, duration: 3000, video_id: 'tt3:2:5' }),
         tt4: lib('tt4', 'Removed Show', 'series', { lastWatched: day(2) }, { removed: true }),
         'kitsu:1': lib('kitsu:1', 'Not Imdb', 'series', {}),
-        tt6: lib('tt6', 'Never Played', 'movie', { lastWatched: null }),
-        tt7: lib('tt7', 'TV Channel', 'tv', {}),
+        tt6: lib('tt6', 'Never Played', 'movie', { lastWatched: null }, { temp: true }),
+        tt7: lib('tt7', 'TV Channel', 'tv', {}, { temp: true }),
     },
 };
 const saved = { uid: null, items: { tt2: lib('tt2', 'Half Watched', 'movie', { lastWatched: day(10) }), tt8: lib('tt8', 'Old Favourite', 'movie', { lastWatched: day(90), timesWatched: 2 }) } };
@@ -64,7 +64,7 @@ test('the brief has the date, region, role, recent and unfinished titles, the se
     assert.match(text, /Silo S02E05 \(series\), today, 33% through \[tt3\]/);
     assert.match(text, /Finished Movie \(movie\), 3 days ago, finished/);
     assert.match(text, /UNFINISHED[\s\S]*Half Watched/);
-    assert.match(text, /Saved library: 2 titles/);
+    assert.match(text, /Saved library: 3 titles/, 'tt2 and tt8 in "library", tt3 in "library_recent"; not the removed or merely watched ones');
     assert.match(text, /1 movies and 1 series on the server[\s\S]*Server Show \(2023\) \(series, 12 episodes\) \[tt10\]/);
     assert.match(text, /Downloading Thing: downloading, 42%/);
     assert.match(text, /Disk: 400 GB free of 931 GB/);

@@ -11,78 +11,8 @@ const { useNavigateWithOrigin } = require('stremio-router');
 const { default: Icon } = require('@stremio/stremio-icons/react');
 const { getInterfaceScale } = require('stremio/common/interfaceScale');
 const usePlayResolve = require('stremio/common/usePlayResolve');
+const getLibraryState = require('./getLibraryState');
 const styles = require('./styles');
-
-function getLibraryState(id) {
-    if (!id) return { inLibrary: false, watched: false };
-    const rootId = (/tt\d+/.exec(id) || [])[0] || id;
-    try {
-        const checkBucket = (raw) => {
-            if (!raw) return null;
-            const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-            const items = parsed && parsed.items && typeof parsed.items === 'object' ? parsed.items : null;
-            if (!items) return null;
-            return items[id] || items[rootId] || items[id.toLowerCase()] || items[rootId.toLowerCase()] || null;
-        };
-
-        const keysToCheck = ['library'];
-        if (typeof window !== 'undefined' && window.ssoScope) {
-            keysToCheck.unshift(`library:${window.ssoScope}`);
-        }
-        if (typeof localStorage !== 'undefined') {
-            for (let i = 0; i < localStorage.length; i++) {
-                const k = localStorage.key(i);
-                if (k && k.startsWith('library') && !k.startsWith('library_recent') && !keysToCheck.includes(k)) {
-                    keysToCheck.push(k);
-                }
-            }
-        }
-
-        let foundItem = null;
-        for (const k of keysToCheck) {
-            try {
-                const raw = localStorage.getItem(k);
-                const match = checkBucket(raw);
-                if (match) {
-                    foundItem = match;
-                    break;
-                }
-            } catch (_) {
-                // ignore item read error
-            }
-        }
-
-        if (foundItem) {
-            const isRemoved = Boolean(foundItem.removed);
-            const isTemp = Boolean(foundItem.temp);
-            const inLib = !isRemoved && !isTemp;
-            const st = foundItem.state || {};
-            const isWatched = Boolean(st.flaggedWatched > 0 || st.timesWatched > 0 || (st.duration > 0 && st.timeOffset / st.duration >= 0.9));
-            return { inLibrary: inLib, watched: isWatched };
-        }
-
-        const recentKeys = ['library_recent'];
-        if (typeof window !== 'undefined' && window.ssoScope) {
-            recentKeys.unshift(`library_recent:${window.ssoScope}`);
-        }
-        for (const k of recentKeys) {
-            try {
-                const raw = localStorage.getItem(k);
-                const match = checkBucket(raw);
-                if (match) {
-                    const st = match.state || {};
-                    const isWatched = Boolean(st.flaggedWatched > 0 || st.timesWatched > 0 || (st.duration > 0 && st.timeOffset / st.duration >= 0.9));
-                    return { inLibrary: false, watched: isWatched };
-                }
-            } catch (_) {
-                // ignore item read error
-            }
-        }
-    } catch (_) {
-        // ignore storage parse errors
-    }
-    return { inLibrary: false, watched: false };
-}
 
 function resolvePoster(item) {
     const rawPoster = typeof item.poster === 'string' ? item.poster : (item.poster && item.poster.src ? item.poster.src : null);

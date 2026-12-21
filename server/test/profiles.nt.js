@@ -152,6 +152,43 @@ test('library sync round-trips per profile and is isolated between profiles', as
     t.close();
 });
 
+test('library sync merges: a tab that was already open cannot erase or undo what the server learned meanwhile', async (ctx) => {
+    const t = await boot();
+    ctx.after(() => t.close());
+    const p = (await t.call('POST', '/api/profiles', { body: { name: 'A' } })).json;
+    const H = { 'x-profile-id': String(p.id) };
+    const item = (id, mtime, extra = {}) => ({ _id: id, name: id, type: 'movie', removed: false, temp: false, _mtime: mtime, state: {}, ...extra });
+    const post = (body) => t.call('POST', '/api/sync/library', { headers: H, body });
+    const get = async () => (await t.call('GET', '/api/sync/library', { headers: H })).json;
+    const tab = { library: null, library_recent: { uid: null, items: { tt1: item('tt1', '2026-12-01T10:00:00Z') } } };
+    await post(tab);
+
+    // another device: adds tt2 and removes tt1
+    await post({ library: null, library_recent: { uid: null, items: {
+        tt1: item('tt1', '2026-12-02T10:00:00Z', { removed: true }),
+        tt2: item('tt2', '2026-12-02T10:00:00Z'),
+    } } });
+    // the first tab still has its old copy and syncs again
+    const res = await post(tab);
+    assert.equal(res.status, 200);
+    assert.equal(res.json.success, true);
+    let now = await get();
+    assert.deepEqual(Object.keys(now.library_recent.items).sort(), ['tt1', 'tt2'], 'the title added elsewhere is still there');
+    assert.equal(now.library_recent.items.tt1.removed, true, 'the removal is not undone');
+
+    // a change made in that tab afterwards does count
+    await post({ library: null, library_recent: { uid: null, items: { tt1: item('tt1', '2026-12-03T10:00:00Z') } } });
+    now = await get();
+    assert.equal(now.library_recent.items.tt1.removed, false);
+
+    // a corrupt stored blob is replaced, and a body with nothing in it changes nothing
+    t.db.raw.prepare("UPDATE profile_blobs SET json = '{broken' WHERE key = 'library_recent'").run();
+    await post(tab);
+    assert.deepEqual(Object.keys((await get()).library_recent.items), ['tt1']);
+    assert.equal((await post({})).status, 200);
+    assert.deepEqual(Object.keys((await get()).library_recent.items), ['tt1']);
+});
+
 test('avatars: catalog is ordered, preset files are served safely, uploads are validated', async () => {
     const t = await boot();
     const cat = (await t.call('GET', '/api/avatars')).json;

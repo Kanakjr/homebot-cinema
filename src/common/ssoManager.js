@@ -4,6 +4,8 @@
 const defaultAddons = require('./defaultAddons.json');
 const profileManager = require('./profileManager');
 const { applyTheme } = require('./theme');
+// the same merge the server uses for POST /api/sync/library, so both always agree on which copy of a title counts
+const { mergeLibrary } = require('../../server/profile_library');
 // Same origin as the page: the server proxies /settings, /hlsv2, /<infohash>/... to the streaming container.
 // (A hard-coded other hostname has no Cloudflare session on cinema.* and fails with a CORS/redirect error.)
 const DEFAULT_STREAMING_URL = `${window.location.origin}/`;
@@ -150,31 +152,6 @@ function scheduleLibrarySyncToServer() {
     }, 1200);
 }
 
-function mergeBuckets(localBucket, remoteBucket) {
-    if (!localBucket && !remoteBucket) return { uid: null, items: {} };
-    if (!localBucket) return remoteBucket;
-    if (!remoteBucket) return localBucket;
-
-    const merged = {
-        uid: localBucket.uid || remoteBucket.uid || null,
-        items: { ...(remoteBucket.items || {}), ...(localBucket.items || {}) }
-    };
-
-    // If both contain same item, pick one with more recent mtime
-    const localItems = localBucket.items || {};
-    const remoteItems = remoteBucket.items || {};
-    for (const key of Object.keys(localItems)) {
-        if (remoteItems[key]) {
-            const localMtime = new Date(localItems[key].mtime || 0).getTime();
-            const remoteMtime = new Date(remoteItems[key].mtime || 0).getTime();
-            if (remoteMtime > localMtime) {
-                merged.items[key] = remoteItems[key];
-            }
-        }
-    }
-    return merged;
-}
-
 async function initSSOManager(identity) {
     if (isInitialized) return;
     isInitialized = true;
@@ -228,11 +205,10 @@ async function initSSOManager(identity) {
                 const localLib = rawLocalLib ? JSON.parse(rawLocalLib) : null;
                 const localRecent = rawLocalRecent ? JSON.parse(rawLocalRecent) : null;
 
-                const mergedLib = mergeBuckets(localLib, libData.library);
-                const mergedRecent = mergeBuckets(localRecent, libData.library_recent);
-
-                originalSetItem.call(window.localStorage, `library:${scope}`, JSON.stringify(mergedLib));
-                originalSetItem.call(window.localStorage, `library_recent:${scope}`, JSON.stringify(mergedRecent));
+                const merged = mergeLibrary(libData, { library: localLib, library_recent: localRecent });
+                for (const key of ['library', 'library_recent']) {
+                    originalSetItem.call(window.localStorage, `${key}:${scope}`, JSON.stringify(merged[key] || { uid: null, items: {} }));
+                }
             }
         }
     } catch (e) {

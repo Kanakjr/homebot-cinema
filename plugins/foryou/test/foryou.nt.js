@@ -7,6 +7,7 @@ const { createTmdb } = require('../../../server/tmdb');
 const { fakeCtx } = require('../../../server/plugins/testing');
 const { register } = require('../server');
 const { buildRows } = require('../server/engine');
+const { MIGRATIONS, createStore } = require('../server/store');
 
 function mkFakeTmdb(db, { extraMovies = [], extraTv = [] } = {}) {
     let calls = 0;
@@ -215,6 +216,21 @@ test('engine: scores affinity locally, enforces kids mode, excludes watched/dism
     assert.ok(!kidIds.includes('tt0000101'), 'unverified/non-kid-safe adult sci-fi never shown on kids profile');
 });
 
+test('saved titles are read from both library buckets: the core keeps a small library entirely in library_recent', () => {
+    const db = openDb(':memory:', ':memory:');
+    db.raw.prepare('INSERT INTO profiles (id, name, is_kid, created_at) VALUES (1, \'A\', 0, \'2026-01-01\')').run();
+    const item = (id, extra = {}) => ({ _id: id, type: 'movie', name: id, removed: false, temp: false, _mtime: '2026-12-01T00:00:00Z', state: {}, ...extra });
+    const put = db.raw.prepare('INSERT INTO profile_blobs (profile_id, key, json, updated_at) VALUES (1, ?, ?, ?)');
+    const items = { tt1: item('tt1'), tt2: item('tt2', { temp: true }), tt3: item('tt3', { removed: true }), tt4: item('tt4', { type: 'channel' }), 'kitsu:5': item('kitsu:5') };
+    put.run('library_recent', JSON.stringify({ uid: null, items }), 's1');
+    db.migratePlugin('foryou', MIGRATIONS);
+    const store = createStore({ raw: db.raw, kidSafe: () => true });
+    assert.deepEqual(store.readSavedItems(1), { saved: [{ id: 'tt1', type: 'movie', name: 'tt1', poster: null, mtime: Date.parse('2026-12-01T00:00:00Z') }], blobStamp: 's1' });
+    put.run('library', JSON.stringify({ uid: null, items: { tt6: item('tt6') } }), 's0');
+    assert.deepEqual(store.readSavedItems(1).saved.map((s) => s.id).sort(), ['tt1', 'tt6']);
+    assert.equal(store.readSavedItems(1).blobStamp, 's0|s1');
+});
+
 test('routes: /rows caches per profile, /feedback updates taste & excludes, /refresh rotates, kids profile stays isolated', async () => {
     const db = openDb(':memory:', ':memory:');
     const tmdbMock = mkFakeTmdb(db);
@@ -249,7 +265,8 @@ test('routes: /rows caches per profile, /feedback updates taste & excludes, /ref
             requireProfile: (req, _res, next) => { req.profile = activeProfile; req.login = { email: 'a@example.com', isAdmin: true }; next(); },
         },
     });
-    register(testCtx);
+    // a day after the watch in the fixture: taste fades with time, so the real clock would change the result
+    register(testCtx, { now: () => Date.parse('2026-12-02T10:00:00Z') });
     assert.equal(disabled(), null);
 
     const srv = app.listen(0);
