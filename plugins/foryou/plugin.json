@@ -1,0 +1,14 @@
+{
+    "id": "foryou",
+    "name": "For You",
+    "description": "Netflix-style personalized recommendation rows (Top Picks, Because you watched, mood/genre mixes, On Your Server) computed locally per profile from watch history, feedback and cached TMDB metadata.",
+    "version": "1.0.0",
+    "defaultEnabled": true,
+    "env": [
+        {
+            "name": "TMDB_API_KEY",
+            "required": true,
+            "description": "TMDB v3 API key (free), shared with Smart filters and More like this. Metadata is cached locally in SQLite; all recommendation scoring runs locally."
+        }
+    ]
+}

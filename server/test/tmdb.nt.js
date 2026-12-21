@@ -113,3 +113,44 @@ test('WATCH_REGION is normalised: case and whitespace fixed, junk falls back to 
     assert.equal(normalizeRegion(undefined), 'IN');
     assert.equal(createTmdb({ raw: openDb(':memory:', ':memory:').raw, region: 'de', fetchJson }).region, 'DE');
 });
+
+test('titleProfile returns rich genres, keywords, directors, cast, and IMDb-mapped recommendations/similar', async () => {
+    const t = createTmdb({
+        raw: openDb(':memory:', ':memory:').raw,
+        fetchJson: async (p, q = {}) => {
+            if (p === '/find/tt0114709') return { movie_results: [{ id: 1 }], tv_results: [] };
+            if (p === '/movie/1') {
+                assert.equal(q.append_to_response, 'keywords,credits,recommendations,similar');
+                return {
+                    title: 'Toy Story',
+                    overview: 'toys',
+                    release_date: '1995-11-22',
+                    vote_average: 8.0,
+                    vote_count: 18000,
+                    popularity: 95.4,
+                    runtime: 81,
+                    original_language: 'en',
+                    poster_path: '/ts.jpg',
+                    backdrop_path: '/ts-bg.jpg',
+                    genres: [{ id: 16, name: 'Animation' }, { id: 10751, name: 'Family' }],
+                    keywords: { keywords: [{ id: 901, name: 'friendship' }] },
+                    credits: {
+                        crew: [{ id: 50, name: 'John Lasseter', job: 'Director' }],
+                        cast: [{ id: 60, name: 'Tom Hanks' }],
+                    },
+                    recommendations: { results: [{ id: 2, title: 'Toy Story 2', poster_path: '/ts2.jpg', release_date: '1999-11-24', vote_average: 7.6, vote_count: 12000, genre_ids: [16, 10751] }] },
+                    similar: { results: [] },
+                };
+            }
+            if (p === '/movie/2/external_ids') return { imdb_id: 'tt0120363' };
+            throw new Error('unexpected ' + p);
+        },
+    });
+    const prof = await t.titleProfile('tt0114709', 'movie');
+    assert.equal(prof.id, 'tt0114709');
+    assert.equal(prof.backdrop, 'https://image.tmdb.org/t/p/w780/ts-bg.jpg');
+    assert.deepEqual(prof.keywords, [{ id: 901, name: 'friendship' }]);
+    assert.deepEqual(prof.directors, [{ id: 50, name: 'John Lasseter' }]);
+    assert.deepEqual(prof.cast, [{ id: 60, name: 'Tom Hanks' }]);
+    assert.deepEqual(prof.recommendations.map((r) => r.id), ['tt0120363']);
+});

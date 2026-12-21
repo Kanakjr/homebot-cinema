@@ -4,13 +4,16 @@
 const host = require('../src/plugins/host');
 const ai = require('../plugins/ai/ui');
 const find = require('../plugins/find/ui');
+const foryou = require('../plugins/foryou/ui');
 const themes = require('../plugins/themes/ui');
 
-const reg = { ai, find, themes, demo: { navButtons: [{ id: 'early', order: 1, Component: () => null }] } };
+const reg = { ai, find, foryou, themes, demo: { navButtons: [{ id: 'early', order: 1, Component: () => null }] } };
 
 describe('plugin host', () => {
     it('collects a slot from the given plugins only, ordered by `order` then id', () => {
-        expect(host.slot('navButtons', reg, ['ai', 'demo']).map((b) => `${b.pluginId}:${b.id}`)).toEqual(['demo:early', 'ai:copilot']);
+        expect(host.slot('navButtons', reg, ['ai', 'foryou', 'demo']).map((b) => `${b.pluginId}:${b.id}`)).toEqual(['demo:early', 'ai:copilot']);
+        expect(host.slot('sidebarTabs', reg, ['foryou']).map((t) => `${t.id}:${t.after}`)).toEqual(['foryou:discover']);
+        expect(host.slot('boardRows', reg, ['foryou']).map((b) => b.id)).toEqual(['foryou-board']);
         expect(host.slot('navButtons', reg, ['find'])).toEqual([]);
         expect(host.slot('routes', reg, ['find']).map((r) => r.path)).toEqual(['/find']);
         expect(host.slot('accents', reg, ['themes']).length).toBe(10);
@@ -22,7 +25,7 @@ describe('plugin host', () => {
     });
 
     it('every plugin UI only exports known slots', () => {
-        for (const [id, mod] of Object.entries({ ai, find, themes })) {
+        for (const [id, mod] of Object.entries({ ai, find, foryou, themes })) {
             for (const key of Object.keys(mod)) expect([id, host.SLOTS.includes(key) ? key : `UNKNOWN:${key}`]).toEqual([id, key]);
         }
     });

@@ -20,6 +20,7 @@ const styles = require('./styles');
 const rowPrefs = require('./rowPrefs');
 const RowsEditor = require('./RowsEditor');
 const { readStored } = require('stremio/common/profileManager');
+const { PluginSlot, slot } = require('stremio/plugins');
 const { default: StreamingServerWarning } = require('./StreamingServerWarning');
 
 const THRESHOLD = 5;
@@ -46,10 +47,12 @@ const Board = () => {
     // episodes of this profile's shows airing in the next two weeks
     const upcoming = useUpcoming(continueWatchingPreview.items.length);
     const upcomingCatalog = React.useMemo(() => ({ items: upcoming, deepLinks: { discover: '#/calendar' } }), [upcoming]);
+    const hasBoardRows = React.useMemo(() => slot('boardRows').length > 0, []);
     const boardCatalogsOffset =
         (continueWatchingPreview.items.length > 0 ? 1 : 0) +
         (upcoming.length > 0 ? 1 : 0) +
-        (liveTvCatalog.items.length > 0 ? 1 : 0);
+        (liveTvCatalog.items.length > 0 ? 1 : 0) +
+        (hasBoardRows ? 1 : 0);
     const showStreamingServerWarning = React.useMemo(() => {
         return streamingServer.settings !== null && streamingServer.settings.type === 'Err' && (
             isNaN(profile.settings.streamingServerWarningDismissed.getTime()) ||
@@ -70,14 +73,15 @@ const Board = () => {
     const editorRows = React.useMemo(() => rowPrefs.applyRowPrefs(allRows, prefs, { includeHidden: true })
         .filter(({ catalog }) => catalog.content?.type === 'Ready')
         .map(({ catalog }) => ({ key: rowPrefs.rowKey(catalog), title: translate.catalogTitle(catalog) || 'Row', hidden: prefs.hidden.includes(rowPrefs.rowKey(catalog)) })), [allRows, prefs, translate]);
+    const excludeIds = React.useMemo(() => continueWatchingPreview.items.map((item) => item.id), [continueWatchingPreview.items]);
     // hero banner: a mix from the first catalogs that have loaded, minus what is already watched or in Continue watching
     const heroItems = React.useMemo(() => pickHeroItems(
         catalogRows
             .filter(({ catalog }) => catalog.content?.type === 'Ready')
             .slice(0, 4)
             .map(({ catalog }) => catalog.content.content),
-        { exclude: new Set(continueWatchingPreview.items.map((item) => item.id)) }
-    ), [catalogRows, continueWatchingPreview.items]);
+        { exclude: new Set(excludeIds) }
+    ), [catalogRows, excludeIds]);
     return (
         <div className={styles['board-container']}>
             <EventModal />
@@ -116,6 +120,14 @@ const Board = () => {
                                 itemComponent={LiveTvContinueWatchingItem}
                                 notifications={notifications}
                             />
+                            :
+                            null
+                    }
+                    {
+                        hasBoardRows ?
+                            <div className={styles['board-plugin-rows']}>
+                                <PluginSlot name={'boardRows'} profileId={profileId} excludeIds={excludeIds} />
+                            </div>
                             :
                             null
                     }

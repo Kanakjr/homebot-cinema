@@ -6,6 +6,7 @@
 // api.tmdb.org is TMDB's documented alternate domain for the same API. Some ISPs (India) reset TLS to api.themoviedb.org.
 const DEFAULT_API = 'https://api.tmdb.org/3';
 const POSTER = 'https://image.tmdb.org/t/p/w342';
+const BACKDROP = 'https://image.tmdb.org/t/p/w780';
 const LOGO = 'https://image.tmdb.org/t/p/w92';
 const DAY = 24 * 3600 * 1000;
 const MAX_PAGE = 500; // TMDB serves at most 500 pages
@@ -301,7 +302,66 @@ function createTmdb({ apiKey, apiBase, raw, fetchJson, region: regionIn = 'IN', 
         return { items: shaped.items.filter((i) => i.id !== imdbId).slice(0, limit) };
     }
 
-    return { configured, options, discover, search, byImdb, details, externalIds, collectionFor, similarFor, region };
+    /**
+     * Rich title features + graph neighbors for local recommendation indexing:
+     * genres, keywords, directors/creators, top cast, and IMDb-mapped recommendations/similar items.
+     */
+    async function titleProfile(imdbId, type) {
+        const found = await byImdb(imdbId, type);
+        if (!found) return null;
+        const kind = found.kind === 'tv' ? 'tv' : 'movie';
+        const j = await memo(`tp:${kind}:${found.tmdbId}`, DAY, () => get(`/${kind}/${found.tmdbId}`, {
+            language: 'en-US',
+            append_to_response: 'keywords,credits,recommendations,similar',
+        }));
+        if (!j) return null;
+        const genres = ((j.genres) || []).map((g) => ({ id: g.id, name: g.name })).filter((g) => g.id && g.name);
+        const rawKw = (j.keywords && (j.keywords.keywords || j.keywords.results)) || [];
+        const keywords = rawKw.slice(0, 15).map((k) => ({ id: k.id, name: k.name })).filter((k) => k.id && k.name);
+        const crew = (j.credits && Array.isArray(j.credits.crew)) ? j.credits.crew : [];
+        const rawDirs = kind === 'movie'
+            ? crew.filter((c) => c.job === 'Director')
+            : [...(Array.isArray(j.created_by) ? j.created_by : []), ...crew.filter((c) => c.job === 'Director' || c.job === 'Executive Producer')];
+        const dirSeen = new Set();
+        const directors = [];
+        for (const d of rawDirs) {
+            if (!d || !d.id || !d.name || dirSeen.has(d.id)) continue;
+            dirSeen.add(d.id);
+            directors.push({ id: d.id, name: d.name });
+            if (directors.length >= 3) break;
+        }
+        const cast = ((j.credits && j.credits.cast) || []).slice(0, 6).map((c) => ({ id: c.id, name: c.name })).filter((c) => c.id && c.name);
+        const rawRecs = ((j.recommendations && j.recommendations.results) || []).filter((r) => r && r.id !== found.tmdbId && r.poster_path).slice(0, 16);
+        const rawSim = ((j.similar && j.similar.results) || []).filter((r) => r && r.id !== found.tmdbId && r.poster_path).slice(0, 12);
+        const [recShaped, simShaped] = await Promise.all([
+            shapeResults(kind, rawRecs, false),
+            shapeResults(kind, rawSim, false),
+        ]);
+        return {
+            id: imdbId,
+            tmdbId: found.tmdbId,
+            type: found.type,
+            name: j.title || j.name || '',
+            year: Number(String(j.release_date || j.first_air_date || '').slice(0, 4)) || null,
+            poster: j.poster_path ? POSTER + j.poster_path : null,
+            backdrop: j.backdrop_path ? BACKDROP + j.backdrop_path : null,
+            rating: Math.round((Number(j.vote_average) || 0) * 10) / 10,
+            votes: Number(j.vote_count) || 0,
+            popularity: Number(j.popularity) || 0,
+            overview: String(j.overview || '').slice(0, 500),
+            language: j.original_language || null,
+            runtimeMin: (j.runtime || (j.episode_run_time || [])[0]) || null,
+            genreIds: genres.map((g) => g.id),
+            genres,
+            keywords,
+            directors,
+            cast,
+            recommendations: recShaped.items.filter((i) => i.id !== imdbId),
+            similar: simShaped.items.filter((i) => i.id !== imdbId),
+        };
+    }
+
+    return { configured, options, discover, search, byImdb, details, externalIds, collectionFor, similarFor, titleProfile, region };
 }
 
 module.exports = { normalizeRegion, createTmdb, httpFetchJson, buildQuery, kidSafe, MAX_PAGE, LANGUAGES, DEFAULT_API };

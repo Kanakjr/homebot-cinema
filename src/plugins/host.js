@@ -2,6 +2,8 @@
 // Runtime side of UI plugins. Boot (src/index.js) awaits loadPlugins() before rendering; core files then read contributions
 // through slot(name) or <PluginSlot name=...>. Slots (what a plugin's ui/index.js may export, each an array):
 //   routes           { path, view (1-3), Component }                 -> router (src/router/routerPaths.tsx)
+//   sidebarTabs      { id, label, icon, href, after?, order }        -> left sidebar rail (src/common/navTabs.js)
+//   boardRows        { id, order, Component({ profileId, excludeIds }) } -> Home Board below Continue watching / Upcoming (Board.js)
 //   appOverlays      { id, Component }                               -> always mounted inside the app (src/App/App.js)
 //   navButtons       { id, Component, order }                        -> top bar, left of the menu (HorizontalNavBar)
 //   discoverActions  { id, Component }                               -> Discover header (src/routes/Discover/Discover.js)
@@ -21,7 +23,7 @@
 
 const registry = require('./registry');
 
-const SLOTS = ['routes', 'appOverlays', 'navButtons', 'discoverActions', 'playerOverlays', 'playerControls', 'playerMenuItems', 'subtitleSources', 'settingsSections', 'adminTabs', 'metaDetailsSections', 'accents', 'serverLibraryTiles', 'serverTitleActions', 'serverFileActions', 'metaDownloadActions', 'videoRowActions', 'videoMenuItems'];
+const SLOTS = ['routes', 'sidebarTabs', 'boardRows', 'appOverlays', 'navButtons', 'discoverActions', 'playerOverlays', 'playerControls', 'playerMenuItems', 'subtitleSources', 'settingsSections', 'adminTabs', 'metaDetailsSections', 'accents', 'serverLibraryTiles', 'serverTitleActions', 'serverFileActions', 'metaDownloadActions', 'videoRowActions', 'videoMenuItems'];
 
 let active = new Set();
 let loaded = false;
