@@ -36,3 +36,13 @@ CLAUDE.local.md
 # backend test deps (scripts/test-server.sh)
 /.cache/
 /_site
+
+# iPad app (generated / local signing / private config)
+ipad/Config/Private.xcconfig
+ipad/Packages/MPVKitLocal/Artifacts/
+ipad/Packages/MPVKitLocal/.swiftpm/
+ipad/build/
+ipad/DerivedData/
+*.ipa
+*.xcuserstate
+ipad/**/xcuserdata/

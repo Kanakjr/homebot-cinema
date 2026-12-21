@@ -1,0 +1,7 @@
+// Household build overrides (copy to Private.xcconfig — gitignored, never commit).
+// Note: in xcconfig files, `//` starts a comment, so escape it as `/$()/`.
+//
+// CINEMA_ORIGIN = https:/$()/cinema.example.com
+// CINEMA_LOCAL_ORIGIN = http:/$()/192.168.1.20:3002
+// DEVELOPMENT_TEAM = YOURTEAMID
+// PRODUCT_BUNDLE_IDENTIFIER = dev.homebot.cinema.ipad

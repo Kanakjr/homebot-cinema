@@ -1,0 +1,10 @@
+// Default build settings for HomeBot Cinema (iPad).
+// Empty CinemaOrigin / placeholder "https://cinema.example.com" shows the first-run setup sheet.
+// For a household build with pre-filled addresses, copy Private.xcconfig.example to Private.xcconfig
+// (gitignored) and set CINEMA_ORIGIN / CINEMA_LOCAL_ORIGIN there.
+// Note: in xcconfig, `//` starts a comment, so write `https:/$()/host`.
+
+CINEMA_ORIGIN =
+CINEMA_LOCAL_ORIGIN =
+
+#include? "Private.xcconfig"
