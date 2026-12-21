@@ -141,7 +141,7 @@ async function boot({ streams = [good], profile = { id: 1, name: 'Owner', isKid:
         try { json = JSON.parse(buf.toString('utf8')); } catch (_) { /* bytes */ }
         return { status: res.status, json, buf, cache: res.headers.get('cache-control') };
     };
-    return { call, library, downloads, added, asked, api, close: () => srv.close() };
+    return { call, library, downloads, added, asked, api, db, close: () => srv.close() };
 }
 
 test('videos: in the library (by the download\'s own file, or by id), on the server, importing, nothing', async () => {
@@ -320,5 +320,49 @@ test('the whole way with real download records: two episodes in one season pack,
         process.env.LIBRARY_MOVIES_DIR = saved.movies;
         if (saved.tv === undefined) delete process.env.LIBRARY_TV_DIR;
         if (saved.movies === undefined) delete process.env.LIBRARY_MOVIES_DIR;
+    }
+});
+
+test('progress: merges newer offline progress into profile blobs, ignores stale/invalid, blocks kids', async () => {
+    const t = await boot();
+    const tKid = await boot({ profile: { id: 2, name: 'Kid', is_kid: 1 } });
+    t.db.raw.prepare('INSERT INTO profiles (id, name, created_at) VALUES (1, ?, ?)').run('Owner', new Date().toISOString());
+    try {
+        assert.equal((await tKid.call('POST', '/api/offline/progress', { items: [] })).status, 403);
+        assert.equal((await t.call('POST', '/api/offline/progress', { items: 'bad' })).status, 400);
+
+        const newer = Date.parse('2026-12-20T12:00:00Z');
+        const older = Date.parse('2026-12-19T12:00:00Z');
+        const r1 = await t.call('POST', '/api/offline/progress', {
+            items: [
+                { videoId: 'tt1234567:1:2', title: 'Test Show', position: 600, duration: 1800, watched: false, at: newer },
+                { videoId: 'bad-id', position: 10, duration: 100, at: newer },
+                { videoId: 'tt9999999', title: 'Done Movie', position: 950, duration: 1000, watched: false, at: newer },
+            ],
+        });
+        assert.equal(r1.status, 200);
+        assert.equal(r1.cache, 'private, no-store');
+        assert.equal(r1.json.updated, 2);
+
+        const row = t.db.raw.prepare('SELECT json FROM profile_blobs WHERE profile_id = 1 AND key = ?').get('library_recent');
+        const blob = JSON.parse(row.json);
+        assert.equal(blob.items.tt1234567.state.video_id, 'tt1234567:1:2');
+        assert.equal(blob.items.tt1234567.state.timeOffset, 600000);
+        assert.equal(blob.items.tt1234567.state.duration, 1800000);
+        assert.equal(blob.items.tt1234567.state.flaggedWatched, 0);
+        assert.equal(blob.items.tt9999999.state.flaggedWatched, 1);
+        assert.equal(blob.items.tt9999999.state.timesWatched, 1);
+
+        // Stale update must not overwrite newer progress.
+        const r2 = await t.call('POST', '/api/offline/progress', {
+            items: [{ videoId: 'tt1234567:1:1', position: 10, duration: 1800, watched: false, at: older }],
+        });
+        assert.equal(r2.json.updated, 0);
+        const after = JSON.parse(t.db.raw.prepare('SELECT json FROM profile_blobs WHERE profile_id = 1 AND key = ?').get('library_recent').json);
+        assert.equal(after.items.tt1234567.state.video_id, 'tt1234567:1:2');
+        assert.equal(after.items.tt1234567.state.timeOffset, 600000);
+    } finally {
+        t.close();
+        tKid.close();
     }
 });

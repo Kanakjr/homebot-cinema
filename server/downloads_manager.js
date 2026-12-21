@@ -508,8 +508,7 @@ class DownloadsManager {
         ];
     }
 
-    // Range-capable HTTP media streaming with automatic MP4 optimization
-    streamMedia(req, res, idOrFilePath) {
+    resolveMediaPath(idOrFilePath) {
         let targetPath = null;
 
         if (this.downloads[idOrFilePath]) {
@@ -544,6 +543,13 @@ class DownloadsManager {
                 }
             }
         }
+
+        return targetPath;
+    }
+
+    // Range-capable HTTP media streaming with automatic MP4 optimization
+    streamMedia(req, res, idOrFilePath) {
+        let targetPath = this.resolveMediaPath(idOrFilePath);
 
         // The id may be an absolute path or base64 path: never serve anything outside the media roots
         // (otherwise any login could read data/cinema.db, stream_secret.key, /proc/self/environ, ...).

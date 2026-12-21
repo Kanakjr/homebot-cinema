@@ -303,6 +303,96 @@ function register(ctx) {
         return B.sendFile(req, res, file, NO_STORE);
     });
 
+    // S1: accept watch progress recorded offline by native apps, merging newer timestamps into the profile's sync blobs.
+    const getBlob = raw.prepare('SELECT json FROM profile_blobs WHERE profile_id = ? AND key = ?');
+    const putBlob = raw.prepare(`INSERT INTO profile_blobs (profile_id, key, json, updated_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT(profile_id, key) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at`);
+
+    app.post('/api/offline/progress', auth.requireProfile, notKids, (req, res) => {
+        res.set('Cache-Control', NO_STORE);
+        const list = Array.isArray(req.body && req.body.items) ? req.body.items : null;
+        if (!list) return res.status(400).json({ error: 'items_required' });
+        const maxAt = Date.now() + 60 * 1000;
+        const parsed = [];
+        for (const it of list.slice(0, 200)) {
+            if (!it || typeof it !== 'object') continue;
+            const vid = parseVideoId(it.videoId);
+            if (!vid) continue;
+            const pos = Number(it.position);
+            const dur = Number(it.duration);
+            if (!Number.isFinite(pos) || pos < 0 || !Number.isFinite(dur) || dur < 0) continue;
+            const rawAt = typeof it.at === 'number' ? it.at : Date.parse(String(it.at || ''));
+            const at = Number.isFinite(rawAt) && rawAt > 0 ? Math.min(Math.round(rawAt), maxAt) : Date.now();
+            const watched = Boolean(it.watched) || (dur > 0 && pos / dur >= 0.9);
+            parsed.push({ vid, title: text(it.title, 120), pos, dur, watched, at });
+        }
+        if (!parsed.length) return res.json({ success: true, updated: 0 });
+
+        const nowIso = new Date().toISOString();
+        const readBucket = (key) => {
+            const row = getBlob.get(req.profile.id, key);
+            if (!row) return { uid: null, items: {} };
+            try {
+                const obj = JSON.parse(row.json);
+                return obj && typeof obj === 'object' ? { ...obj, items: (obj.items && typeof obj.items === 'object') ? obj.items : {} } : { uid: null, items: {} };
+            } catch (_) {
+                return { uid: null, items: {} };
+            }
+        };
+        const applyToItem = (bucket, entry, createIfMissing) => {
+            const key = entry.vid.imdbId;
+            const existing = bucket.items[key];
+            if (!existing && !createIfMissing) return false;
+            const prevState = (existing && existing.state && typeof existing.state === 'object') ? existing.state : {};
+            const prevAt = Date.parse(prevState.lastWatched || '') || 0;
+            if (prevAt > entry.at) return false;
+            const iso = new Date(entry.at).toISOString();
+            const offsetMs = Math.round(entry.pos * 1000);
+            const durMs = Math.round(entry.dur * 1000);
+            bucket.items[key] = {
+                ...(existing || {
+                    _id: key,
+                    type: entry.vid.season !== null ? 'series' : 'movie',
+                    name: entry.title || key,
+                    poster: null,
+                    removed: false,
+                    temp: true,
+                    _ctime: iso,
+                }),
+                _mtime: iso,
+                removed: false,
+                state: {
+                    ...prevState,
+                    lastWatched: iso,
+                    timeOffset: offsetMs,
+                    duration: durMs || Number(prevState.duration) || 0,
+                    timeWatched: Math.max(Number(prevState.timeWatched) || 0, offsetMs),
+                    overallTimeWatched: Math.max(Number(prevState.overallTimeWatched) || 0, offsetMs),
+                    timesWatched: entry.watched ? Math.max(1, Number(prevState.timesWatched) || 0) : (Number(prevState.timesWatched) || 0),
+                    flaggedWatched: entry.watched ? 1 : (Number(prevState.flaggedWatched) || 0),
+                    video_id: entry.vid.id,
+                    noNotif: Boolean(prevState.noNotif),
+                },
+            };
+            return true;
+        };
+
+        const recent = readBucket('library_recent');
+        const lib = readBucket('library');
+        let recentDirty = false;
+        let libDirty = false;
+        let updated = 0;
+        for (const entry of parsed) {
+            const rHit = applyToItem(recent, entry, true);
+            const lHit = applyToItem(lib, entry, false);
+            if (rHit) { recentDirty = true; updated += 1; }
+            if (lHit) libDirty = true;
+        }
+        if (recentDirty) putBlob.run(req.profile.id, 'library_recent', JSON.stringify(recent), nowIso);
+        if (libDirty) putBlob.run(req.profile.id, 'library', JSON.stringify(lib), nowIso);
+        return res.json({ success: true, updated });
+    });
+
     return { stateOf, searchOne, copies, settle: () => chain, stop: () => { clearTimeout(firstSweep); clearInterval(sweeper); } };
 }
 

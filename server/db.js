@@ -156,6 +156,16 @@ const MIGRATIONS = [
         added_at TEXT NOT NULL
     );
     `,
+    // v6 — cached ffprobe codec info for native direct-play engine selection (/api/downloads/info/:id)
+    `
+    CREATE TABLE media_codec_info (
+        path      TEXT PRIMARY KEY,
+        mtime_ms  INTEGER NOT NULL,
+        size      INTEGER NOT NULL,
+        info_json TEXT NOT NULL,
+        probed_at TEXT NOT NULL
+    );
+    `,
 ];
 
 function openDb(dataPath, filename = 'cinema.db') {

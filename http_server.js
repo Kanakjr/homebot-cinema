@@ -351,9 +351,12 @@ app.get('/api/addons', (_req, res) => res.json(readAddons()));
 // Initialize Downloads Manager and Sentinel Daemon
 const DownloadsManager = require('./server/downloads_manager');
 const SentinelDaemon = require('./server/sentinel');
+const { isInsideRoots } = require('./server/media_paths');
+const { createMediaInfoService } = require('./server/media_info');
 
 const downloadsManager = new DownloadsManager(data_path);
 const sentinelDaemon = new SentinelDaemon(downloadsManager, data_path);
+const mediaInfo = createMediaInfoService({ db: cinemaDb });
 
 // Grabber: quality profiles (Sonarr/Radarr style) used by Sentinel and the "Save" button
 const { QualityStore } = require('./server/grabber/store');
@@ -563,6 +566,30 @@ app.get('/api/downloads/link/:id', (req, res) => {
     });
 });
 
+// 8c. Downloads API: cached ffprobe codec info for native engine selection (AVPlayer vs mpv)
+app.get('/api/downloads/info/:id', async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    try {
+        let target = req.params.id;
+        const lf = /^lf_(\d+)$/.exec(target);
+        if (lf) {
+            target = library.filePath(Number(lf[1]));
+            if (!target) return res.status(404).json({ error: 'Media file not found on disk' });
+        } else {
+            target = downloadsManager.resolveMediaPath(target);
+        }
+        if (!target || !isInsideRoots(target)) {
+            return res.status(404).json({ error: 'Media file not found on disk' });
+        }
+        const info = await mediaInfo.getInfo(target);
+        if (!info) return res.status(404).json({ error: 'Media file not found on disk' });
+        res.json(info);
+    } catch (e) {
+        console.error('[API /api/downloads/info error]:', e);
+        res.status(500).json({ error: 'Failed to inspect media file' });
+    }
+});
+
 // 9. Downloads API: HTTP 206 Partial Content Range Streaming
 app.get(['/api/downloads/stream/:id', '/api/downloads/stream/:id/:filename'], (req, res) => {
     try {
@@ -656,8 +683,10 @@ app.get(/^\/images\/(empty|default_avatar|anonymous|library_placeholder|calendar
 app.use(express.static(build_path, {
     setHeaders: (res, filePath) => {
         const basename = path.basename(filePath);
-        // every page (index.html, plugin pages like offline.html) is fetched fresh; the service worker keeps its own copies
-        if (filePath === index_path || basename.endsWith('.html') || basename === 'service-worker.js' || basename === 'manifest.json') {
+        // HTML pages revalidate via ETag so deploys apply immediately while cached shells load fast (304 Not Modified).
+        if (filePath === index_path || basename.endsWith('.html')) {
+            res.set('Cache-Control', 'no-cache, must-revalidate');
+        } else if (basename === 'service-worker.js' || basename === 'manifest.json') {
             res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
             res.set('Pragma', 'no-cache');
             res.set('Expires', '0');
