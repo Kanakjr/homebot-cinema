@@ -89,7 +89,11 @@ const MetalFxStatsOverlay = ({ stream, controlsHidden, menusOpen }) => {
                     <div className={styles['header-title-group']}>
                         <div className={styles['chip-4k']}>4K AI</div>
                         <span className={styles['title-text']}>Apple MetalFX Upscaler</span>
-                        <span className={styles['chip-native']}>macOS Native</span>
+                        <span className={styles['chip-native']}>
+                            {typeof window !== 'undefined' && window.cinemaNative && window.cinemaNative.platform === 'ipados'
+                                ? 'iPadOS Native'
+                                : 'macOS Native'}
+                        </span>
                     </div>
                     <button
                         type="button"

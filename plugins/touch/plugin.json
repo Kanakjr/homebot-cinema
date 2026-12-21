@@ -1,0 +1,10 @@
+{
+    "id": "touch",
+    "name": "Touch mode",
+    "description": "Touch-first sizing, safe areas, long-press actions, and player gestures for iPadOS and coarse-pointer devices.",
+    "version": "1.0.0",
+    "defaultEnabled": true,
+    "server": null,
+    "requires": [],
+    "env": []
+}

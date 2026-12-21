@@ -1,0 +1,120 @@
+// Copyright (C) 2017-2026 HomeBot Cinema
+// Plugin "touch": global touch-mode rules strictly scoped under :root[data-touch='true'].
+// Zero effect on desktop browsers, the Mac app, or non-touch sessions.
+
+:root[data-touch='true'] {
+    --safe-area-inset-top: env(safe-area-inset-top, 0px);
+    --safe-area-inset-right: env(safe-area-inset-right, 0px);
+    --safe-area-inset-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-area-inset-left: env(safe-area-inset-left, 0px);
+
+    // Minimum 44x44 pt hit targets on interactive controls
+    button,
+    [role='button'],
+    [role='menuitem'],
+    [role='tab'],
+    select,
+    a[class*='nav-tab-button'],
+    div[class*='nav-tab-button'] {
+        min-height: 44px;
+        min-width: 44px;
+    }
+
+    // Top bar, bottom nav and player control bar respect safe areas
+    [class*='horizontal-nav-bar'] {
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-left: max(1rem, env(safe-area-inset-left, 0px));
+        padding-right: max(1rem, env(safe-area-inset-right, 0px));
+    }
+
+    [class*='vertical-nav-bar'] {
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+        padding-left: env(safe-area-inset-left, 0px);
+    }
+
+    [class*='control-bar-layer'] {
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+        padding-left: env(safe-area-inset-left, 0px);
+        padding-right: env(safe-area-inset-right, 0px);
+    }
+
+    [class*='nav-bar-layer'] {
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-left: env(safe-area-inset-left, 0px);
+        padding-right: env(safe-area-inset-right, 0px);
+    }
+
+    // Seek bar: 28 px visible thumb inside a 44 px tall hit target
+    [class*='seek-bar-container'] [class*='slider-wrapper'] {
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+    }
+
+    [class*='seek-bar-container'] [class*='thumb'] {
+        width: 28px !important;
+        height: 28px !important;
+    }
+
+    // Player layer stacking so touch gesture layer never eats button taps when controls show,
+    // and hidden controls pass the first single tap straight through to bring controls back.
+    [class*='player-container'] {
+        [class*='nav-bar-layer'],
+        [class*='control-bar-layer'],
+        [class*='side-drawer-button-layer'] {
+            z-index: 3;
+        }
+
+        [class*='menu-layer'] {
+            z-index: 5;
+        }
+
+        &[class*='overlayHidden'] {
+            [class*='nav-bar-layer'],
+            [class*='control-bar-layer'],
+            [class*='side-drawer-button-layer'] {
+                pointer-events: none;
+            }
+        }
+    }
+
+    // Smooth horizontal scrolling + snap, no scrollbars, tactile tablet press states
+    [class*='meta-items-container'],
+    [class*='row-items'],
+    [class*='posters-row'] {
+        scroll-snap-type: x proximity;
+        scroll-padding-left: max(1.25rem, env(safe-area-inset-left, 0px));
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+
+        &::-webkit-scrollbar {
+            display: none;
+        }
+
+        > * {
+            scroll-snap-align: start;
+        }
+    }
+
+    [class*='meta-item-container'] {
+        transition: transform 120ms ease;
+
+        &:active {
+            transform: scale(0.97);
+        }
+    }
+
+    // Avoid sticky hover states on touch-only displays
+    @media (hover: none) {
+        [class*='meta-item']:hover {
+            transform: none;
+        }
+    }
+}
+
+// Keep live visual scrubbing unobstructed by transient buffering spinners during keyframe seeks.
+:root[data-touch='true'][data-scrubbing='true'] [class*='player-container'] [class*='buffering-layer'] {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transition: opacity 100ms ease;
+}

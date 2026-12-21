@@ -29,6 +29,9 @@ function setMenuOpenGlobal(val) {
 function useMetalFx(stream) {
     const platform = usePlatform();
     const isNativeMac = useMemo(() => {
+        if (typeof window !== 'undefined' && window.cinemaNative && window.cinemaNative.platform === 'ipados') {
+            return Boolean(window.cinemaNative.features && window.cinemaNative.features.metalfx === true);
+        }
         return !!(
             (typeof window !== 'undefined' && window.__TAURI__) ||
             (typeof window !== 'undefined' && window.chrome?.webview) ||

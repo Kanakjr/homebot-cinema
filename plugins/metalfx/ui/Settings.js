@@ -11,11 +11,12 @@ const styles = require('./Settings.less');
 const Settings = forwardRef((_props, ref) => {
     const { isNativeMac, active, toggle, telemetry } = useMetalFx(null);
 
+    const isIpadApp = typeof window !== 'undefined' && window.cinemaNative && window.cinemaNative.platform === 'ipados';
     return (
         <Section ref={ref} label={'MetalFX 4K Upscaler'}>
             <div className={styles['hint']}>
-                Real-time Apple MetalFX AI 4K Spatial Super-Resolution. Scales 1080p and 720p video to crisp
-                4K UHD locally on your Apple Silicon Mac GPU with zero server transcode load and zero buffering.
+                Real-time Apple MetalFX AI 4K Spatial Super-Resolution. Scales 1080p and 720p video cleanly
+                on your Apple Silicon {isIpadApp ? 'iPad' : 'Mac'} GPU with zero server transcode load and zero buffering.
             </div>
 
             <Option label={'Real-time Apple MetalFX 4K AI Upscaling'}>
@@ -59,7 +60,7 @@ const Settings = forwardRef((_props, ref) => {
             <div className={styles['footer']}>
                 {isNativeMac ? (
                     <span className={styles['status-active']}>
-                        ● Native macOS Desktop Engine Connected
+                        ● Native {isIpadApp ? 'iPadOS' : 'macOS Desktop'} Engine Connected
                         {active && telemetry.inWidth && telemetry.outWidth && (telemetry.inWidth !== telemetry.outWidth || telemetry.inHeight !== telemetry.outHeight)
                             ? ` (${telemetry.inWidth}x${telemetry.inHeight} → ${telemetry.outWidth}x${telemetry.outHeight})`
                             : ''}

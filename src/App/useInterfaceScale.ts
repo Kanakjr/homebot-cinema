@@ -53,6 +53,12 @@ const useInterfaceScale = (profile: Profile) => {
     const migratedRef = useRef(false);
     useEffect(() => {
         if (migratedRef.current || currentScale === undefined) return;
+        // HomeBot: keep 100% zoom default on the iPadOS native app (other clients keep 90%).
+        const isIpadNative = typeof window !== 'undefined' && (window as unknown as { cinemaNative?: { platform?: string } }).cinemaNative?.platform === 'ipados';
+        if (isIpadNative) {
+            migratedRef.current = true;
+            return;
+        }
         try {
             if (window.localStorage.getItem(markerKey()) !== null) {
                 migratedRef.current = true;

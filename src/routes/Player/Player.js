@@ -98,6 +98,8 @@ const Player = () => {
 
     const [immersed, setImmersed] = React.useState(true);
     const setImmersedDebounced = React.useCallback(debounce(setImmersed, 3000), []);
+    const setTouchImmersedDebounced = React.useCallback(debounce(setImmersed, 5000), []);
+    const isTouchMode = () => typeof document !== 'undefined' && document.documentElement?.dataset.touch === 'true';
     const [fullscreen, , , toggleFullscreen, , setVideoElement] = useFullscreen();
 
     React.useEffect(() => {
@@ -507,6 +509,7 @@ const Player = () => {
     }, []);
 
     const onContainerMouseMove = React.useCallback((event) => {
+        if (isTouchMode()) return;
         setImmersed(false);
         if (!event.nativeEvent.immersePrevented) {
             setImmersedDebounced(true);
@@ -516,11 +519,38 @@ const Player = () => {
     }, []);
 
     const onContainerMouseLeave = React.useCallback(() => {
+        if (isTouchMode()) return;
         setImmersedDebounced.cancel();
         setImmersed(true);
     }, []);
 
+    // HomeBot: touch-mode single tap cleanly toggles the entire player UI without synthetic mouse flicker
+    const toggleControlsOverlay = React.useCallback(() => {
+        setImmersedDebounced.cancel();
+        setImmersed((prev) => {
+            const next = !prev;
+            if (next) {
+                setTouchImmersedDebounced.cancel();
+            } else {
+                setTouchImmersedDebounced(true);
+            }
+            return next;
+        });
+    }, []);
+
+    // HomeBot: interacting with visible bars in touch mode extends the 5s auto-hide timer
+    const onTouchActivityCapture = React.useCallback((event) => {
+        if (!isTouchMode()) return;
+        const t = event.target;
+        if (t && typeof t.closest === 'function' && t.closest('[class*="control-bar-layer"], [class*="nav-bar-layer"], [class*="side-drawer-button-layer"]')) {
+            setImmersedDebounced.cancel();
+            setImmersed(false);
+            setTouchImmersedDebounced(true);
+        }
+    }, []);
+
     const onBarMouseMove = React.useCallback((event) => {
+        if (isTouchMode()) return;
         event.nativeEvent.immersePrevented = true;
     }, []);
 
@@ -1089,6 +1119,7 @@ const Player = () => {
         return () => {
             clearTimeout(detailsHold.current?.timer);
             setImmersedDebounced.cancel();
+            setTouchImmersedDebounced.cancel();
             onPlayRequestedDebounced.cancel();
             onPauseRequestedDebounced.cancel();
         };
@@ -1097,6 +1128,7 @@ const Player = () => {
     return (
         <div ref={playerRef} className={classnames(styles['player-container'], { [styles['overlayHidden']]: overlayHidden })}
             onMouseDown={onContainerMouseDown}
+            onPointerDownCapture={onTouchActivityCapture}
             onMouseMove={onContainerMouseMove}
             onMouseOver={onContainerMouseMove}
             onMouseLeave={onContainerMouseLeave}>
@@ -1246,11 +1278,14 @@ const Player = () => {
                 timeMs={video.state.time}
                 durationMs={video.state.duration}
                 paused={video.state.paused}
+                playbackSpeed={video.state.playbackSpeed}
                 live={livePlayback}
                 controlsHidden={overlayHidden}
                 menusOpen={menusOpen}
                 hasNextVideo={!isEpg && (player.nextVideo !== null || !!activeOverlayNav?.hasNext)}
                 seekTo={commitSeek}
+                setPlaybackSpeed={onPlaybackSpeedChanged}
+                toggleControls={toggleControlsOverlay}
                 playNext={onNextVideoRequested}
                 reportCreditsStart={onCreditsStartReported}
                 reportMarks={onMarksReported}

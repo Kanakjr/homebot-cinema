@@ -89,3 +89,17 @@
         }
     }
 }
+
+:root[data-touch='true'] .skip-overlay {
+    right: calc(2rem + env(safe-area-inset-right, 0px));
+    bottom: calc(8.5rem + env(safe-area-inset-bottom, 0px));
+
+    &.low {
+        bottom: calc(3rem + env(safe-area-inset-bottom, 0px));
+    }
+
+    .skip-button {
+        min-height: 56px;
+        padding: 0.9rem 1.65rem;
+    }
+}

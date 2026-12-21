@@ -16,7 +16,8 @@ function calculateProgress(timeMs, durationMs) {
     return Math.min(100, Math.max(0, (timeMs / durationMs) * 100));
 }
 
-function detectDeviceName(ua = '', isMacShell = false) {
+function detectDeviceName(ua = '', isMacShell = false, isIpadApp = false) {
+    if (isIpadApp) return 'iPad (App)';
     const isDesktop = isMacShell || /Tauri|libmpv/i.test(ua);
     const isMac = isMacShell || /Mac OS X|Macintosh/.test(ua);
 

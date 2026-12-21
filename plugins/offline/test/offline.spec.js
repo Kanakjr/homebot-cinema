@@ -190,5 +190,12 @@ describe('each episode in a show\'s list', () => {
         expect(logic.episodeView({ state: 'queued', bytes: 0, size: 100, note: 'Preparing on the server · 5%' }, W).title).toBe('Preparing on the server · 5%');
         expect(logic.episodeView({ state: 'done' })).toMatchObject({ kind: 'done', click: 'open', menu: 'On this Mac ✓ · Show downloads' });
         expect(logic.episodeView({ state: 'failed', error: 'No releases found' })).toMatchObject({ kind: 'stopped', click: 'get', menu: 'Retry download', cancel: true });
+
+        const I = logic.wordsFor({ kind: 'ipados' });
+        expect(I).toMatchObject({ dl: 'Download to iPad', on: 'On iPad ✓', onHere: 'On this iPad' });
+        expect(logic.episodeView(undefined, I).menu).toBe('Download to this iPad');
+        expect(logic.episodeView({ state: 'downloading', bytes: 25, size: 100 }, I).title).toBe('Downloading to this iPad · 25%');
+        expect(logic.episodeView({ state: 'done' }, I).menu).toBe('On this iPad ✓ · Show downloads');
+        expect(logic.wordsFor({ kind: 'mac' })).toBe(logic.MAC);
     });
 });

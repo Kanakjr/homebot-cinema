@@ -29,6 +29,9 @@ function detectDevice() {
     if (typeof window === 'undefined') {
         return { name: 'Cinema Screen', isDesktop: false, isMac: false };
     }
+    if (window.cinemaNative && window.cinemaNative.platform === 'ipados') {
+        return { name: 'iPad (App)', isDesktop: false, isMac: false };
+    }
     const isMacOsShell = typeof document !== 'undefined' &&
         document.documentElement &&
         document.documentElement.dataset &&
@@ -70,7 +73,10 @@ function getSavedReceiverEnabled() {
         const saved = window.localStorage.getItem(RECEIVER_ENABLED_KEY);
         if (saved !== null) return saved === '1';
     } catch (_) { /* ignore */ }
-    // Default to true for desktop app and normal screens
+    // Default off on the iPadOS native app (section 10.4); keep default on for Mac and other clients.
+    if (typeof window !== 'undefined' && window.cinemaNative && window.cinemaNative.platform === 'ipados') {
+        return false;
+    }
     return true;
 }
 

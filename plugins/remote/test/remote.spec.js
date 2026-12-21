@@ -64,6 +64,7 @@ describe('remote plugin', () => {
         it('detects iOS devices', () => {
             expect(detectDeviceName('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)')).toBe('iPhone');
             expect(detectDeviceName('Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)')).toBe('iPad');
+            expect(detectDeviceName('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', false, true)).toBe('iPad (App)');
         });
 
         it('detects desktop browsers', () => {

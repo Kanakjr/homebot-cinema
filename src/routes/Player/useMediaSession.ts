@@ -60,7 +60,11 @@ const useMediaSession = (
         const videoInfo = video?.season && video?.episode ? ` (${video.season}x${video.episode})` : null;
         const videoTitle = video ? `${video.title}${videoInfo}` : null;
         const metaTitle = metaItem ? metaItem.name : null;
-        const imageUrl = metaItem ? metaItem.logo : null;
+        // HomeBot: on iPadOS, prefer episode thumbnail / backdrop / poster over the transparent wordmark logo
+        const isIpadApp = typeof window !== 'undefined' && (window as any).cinemaNative?.platform === 'ipados';
+        const imageUrl = metaItem
+            ? (isIpadApp ? (video?.thumbnail || metaItem.background || metaItem.poster || metaItem.logo || null) : metaItem.logo)
+            : null;
 
         const title = videoTitle ?? metaTitle;
         const artist = (videoTitle && metaTitle) ?? undefined;

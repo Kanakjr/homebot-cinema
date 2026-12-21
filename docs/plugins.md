@@ -12,7 +12,9 @@ a plugin off removes its routes, its UI and its background work. Core never impo
 | `nowplaying` | Admin > Now playing (who watches what, direct play or transcoding) and **Watch stats** (`#/stats`): play history kept in the database, hours per day, when you watch, top titles, devices, CSV export | on | nothing |
 | `collections` | "Part of the X collection" on movie pages | on | `TMDB_API_KEY` |
 | `similar` | "More like this" row (recommended titles, posters and ratings) under the description of movie and series pages | on | `TMDB_API_KEY` |
+| `foryou` | Local Netflix-style personalized recommendations: single **Top Picks for You** row on Home, a **For You** sidebar tab below Discover (`#/foryou`) with 20–30 dynamic rows, Kids mode, "Why?" reasons and 👍/👎 feedback | on | `TMDB_API_KEY` |
 | `metalfx` | Apple MetalFX AI 4K Upscaler in the player overlay and Settings (macOS native desktop app) | on | macOS Apple Silicon |
+| `touch` | Touch-first sizing, safe areas, long-press menus, Smart filters tap-to-peek, and player gestures (`:root[data-touch='true']`) | on | iPadOS app or `(pointer: coarse)` |
 | `controllers` | Settings > Controllers for game controllers in the macOS desktop app: layout presets, remapping per button, live tester, connect and battery notices | on | the desktop app (the controller reading is in `desktop/`) |
 | `remote` | Push-to-play casting and real-time remote control between devices (e.g. Android phone to Mac Mini) | on | nothing |
 | `mdblist` | Rotten Tomatoes (Tomatometer & Audience), Metacritic, IMDb and Letterboxd ratings on movie and series pages | on | `MDBLIST_API_KEY` |
@@ -101,6 +103,8 @@ nothing. Each contribution renders inside an error boundary: a crashing plugin h
 | Slot | Item | Where it shows |
 |---|---|---|
 | `routes` | `{ path, view (1-3), Component }` | Router (before the catch-all) |
+| `sidebarTabs` | `{ id, label, icon, href, after?, order }` | Left sidebar rail (right after `after` tab or before Settings) |
+| `boardRows` | `{ id, order, Component({ profileId, excludeIds }) }` | Home Board, below Continue watching and Upcoming |
 | `appOverlays` | `{ id, Component }` | Always mounted (drawers, toasters) |
 | `navButtons` | `{ id, order, Component({ className, iconClassName }) }` | Top bar, left of the profile menu |
 | `discoverActions` | `{ id, Component({ className }) }` | Discover header |

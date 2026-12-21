@@ -42,11 +42,16 @@ const Settings = forwardRef((_props, ref) => {
         return buttonPad || stickPad;
     }, [currentState]);
 
+    const isIpadApp = typeof window !== 'undefined' && window.cinemaNative && window.cinemaNative.platform === 'ipados';
+    const pairHint = isIpadApp
+        ? 'No controller connected. Turn one on (pair it in iPadOS Settings > Bluetooth first).'
+        : 'No controller connected. Turn one on (pair it in System Settings > Bluetooth first).';
+
     if (!available) {
         return (
             <Section ref={ref} label={'Controllers'}>
                 <div className={styles['hint']}>
-                    Controllers work in the HomeBot Cinema desktop app for Mac (Xbox, PlayStation, other MFi controllers; pair them in macOS System Settings &gt; Bluetooth).
+                    Controllers work in the HomeBot Cinema native apps for Mac and iPad (Xbox, PlayStation, other MFi controllers; pair them in Settings &gt; Bluetooth).
                 </div>
             </Section>
         );
@@ -57,7 +62,7 @@ const Settings = forwardRef((_props, ref) => {
             <Option label={'Connected'}>
                 {pads.length === 0 ? (
                     <div className={styles['empty-hint']}>
-                        No controller connected. Turn one on (pair it in System Settings &gt; Bluetooth first).
+                        {pairHint}
                     </div>
                 ) : (
                     <div className={styles['pads-list']}>

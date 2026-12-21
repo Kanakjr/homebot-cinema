@@ -251,10 +251,16 @@ const Find = () => {
         <MetaPreview {...previewProps} className={styles['preview']} ref={previewRef} background={current.poster} />
         : loading ? <div className={styles['preview']} ref={previewRef} /> : null;
     const onCardClick = (event, index) => {
+        const touchMode = typeof document !== 'undefined' && document.documentElement && document.documentElement.dataset.touch === 'true';
         if (isMobile) {
             event.preventDefault();
             setSelected(index);
             setSheetOpen(true);
+            return;
+        }
+        if (touchMode && index !== selected) {
+            event.preventDefault();
+            setSelected(index);
         }
     };
     return (

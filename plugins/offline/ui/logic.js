@@ -19,7 +19,16 @@ const BROWSER = {
     kind: 'browser', to: 'to this browser', here: 'this browser', on: 'Downloaded ✓', onHere: 'Downloaded here', titleDone: 'Downloaded ✓', onShort: 'downloaded',
     count: 'downloaded', dl: 'Download', keepOpen: 'a Cinema tab',
 };
-const wordsFor = (api) => (api && api.kind === 'browser' ? BROWSER : MAC);
+const IPAD = {
+    kind: 'ipados', to: 'to this iPad', here: 'this iPad', on: 'On iPad ✓', onHere: 'On this iPad', titleDone: 'On this iPad ✓', onShort: 'on iPad',
+    count: 'on this iPad', dl: 'Download to iPad', keepOpen: 'the app',
+};
+const wordsFor = (api) => {
+    if (api && api.kind === 'browser') return BROWSER;
+    if (api && api.kind === 'ipados') return IPAD;
+    if (typeof window !== 'undefined' && window.cinemaNative && window.cinemaNative.platform === 'ipados') return IPAD;
+    return MAC;
+};
 
 /** What the app needs to download one library file: ids and display text only (it builds the address itself). */
 function entryFor(item, file) {
@@ -295,7 +304,7 @@ function fetchNote(entries, w = MAC) {
 }
 
 module.exports = {
-    MAC, BROWSER, wordsFor, desktopOffline, entryFor, titleEntries, idOf, fileLabel, fileTitle, summarize, titleLabel, toRequest, activeCount,
+    MAC, BROWSER, IPAD, wordsFor, desktopOffline, entryFor, titleEntries, idOf, fileLabel, fileTitle, summarize, titleLabel, toRequest, activeCount,
     desktopOfflineV2, subtitlePrefs, byVideo, airedEpisodes, metaChoices, videoSummary, choiceStatus, videoLabel, videosToRequest,
     fetchBody, entriesFromFetch, fetchNote, MAX_VIDEOS, episodeOf, episodeView,
 };
