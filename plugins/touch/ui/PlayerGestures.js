@@ -59,12 +59,14 @@ VolumeIcon.propTypes = { level: PropTypes.number.isRequired };
 const PlayerGestures = ({
     timeMs,
     durationMs,
+    paused,
     live,
     menusOpen,
     seekTo,
     playbackSpeed,
     setPlaybackSpeed,
     toggleControls,
+    togglePlay,
 }) => {
     const [hud, setHud] = React.useState(null);
     const [touchOn, setTouchOn] = React.useState(isTouchActive);
@@ -78,6 +80,7 @@ const PlayerGestures = ({
     const seekAccumRef = React.useRef(null);
     const holdSpeedRef = React.useRef({ active: false, prevSpeed: 1 });
     const pointersRef = React.useRef(new Map());
+    const twoFingerTapRef = React.useRef(null);
     const gestureRef = React.useRef(null);
     const pinchRef = React.useRef(null);
     const levelRef = React.useRef({ volume: 0.7, brightness: 0.7 });
@@ -177,6 +180,9 @@ const PlayerGestures = ({
             const pts = Array.from(pointersRef.current.values());
             const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
             pinchRef.current = { startDist: dist, applied: null };
+            const startPts = new Map();
+            pointersRef.current.forEach((p, id) => startPts.set(id, { x: p.x, y: p.y }));
+            twoFingerTapRef.current = { startedAt: Date.now(), startPts, moved: false, fired: false };
             gestureRef.current = null;
             return;
         }
@@ -219,16 +225,25 @@ const PlayerGestures = ({
         pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
         if (pointersRef.current.size === 2 && pinchRef.current) {
+            const two = twoFingerTapRef.current;
+            if (two && !two.moved) {
+                const start = two.startPts.get(e.pointerId);
+                if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_MAX_MOVE) {
+                    two.moved = true;
+                }
+            }
             const pts = Array.from(pointersRef.current.values());
             const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
             if (pinchRef.current.startDist > 20) {
                 const ratio = dist / pinchRef.current.startDist;
                 if (ratio > 1.25 && pinchRef.current.applied !== 'fill') {
                     pinchRef.current.applied = 'fill';
+                    if (two) two.moved = true;
                     sendShell('mpv-set-prop', ['panscan', 1]);
                     showHud({ kind: 'pill', label: 'Fill Screen', side: 'center' }, 750);
                 } else if (ratio < 0.78 && pinchRef.current.applied !== 'fit') {
                     pinchRef.current.applied = 'fit';
+                    if (two) two.moved = true;
                     sendShell('mpv-set-prop', ['panscan', 0]);
                     showHud({ kind: 'pill', label: 'Fit Screen', side: 'center' }, 750);
                 }
@@ -298,9 +313,19 @@ const PlayerGestures = ({
 
     const onPointerUp = (e) => {
         if (e.pointerType !== 'touch') return;
+        const two = twoFingerTapRef.current;
+        if (two && !two.fired && !two.moved && (Date.now() - two.startedAt) <= 380 && typeof togglePlay === 'function') {
+            two.fired = true;
+            const willPlay = !!paused;
+            togglePlay();
+            showHud({ kind: 'pill', label: willPlay ? '▶ Play' : '⏸ Pause', side: 'center' }, 650);
+        }
         pointersRef.current.delete(e.pointerId);
         if (pointersRef.current.size < 2) {
             pinchRef.current = null;
+        }
+        if (pointersRef.current.size === 0) {
+            twoFingerTapRef.current = null;
         }
         clearHoldTimer();
 
@@ -381,6 +406,7 @@ const PlayerGestures = ({
             setScrubbingFlag(false);
             gestureRef.current = null;
             pinchRef.current = null;
+            twoFingerTapRef.current = null;
             setHud(null);
         }
     };
@@ -444,12 +470,14 @@ const PlayerGestures = ({
 PlayerGestures.propTypes = {
     timeMs: PropTypes.number,
     durationMs: PropTypes.number,
+    paused: PropTypes.bool,
     live: PropTypes.bool,
     menusOpen: PropTypes.bool,
     seekTo: PropTypes.func,
     playbackSpeed: PropTypes.number,
     setPlaybackSpeed: PropTypes.func,
     toggleControls: PropTypes.func,
+    togglePlay: PropTypes.func,
 };
 
 module.exports = PlayerGestures;

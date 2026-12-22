@@ -18,6 +18,8 @@
     div[class*='nav-tab-button'] {
         min-height: 44px;
         min-width: 44px;
+        flex-shrink: 0;
+        box-sizing: border-box;
     }
 
     // Top bar, bottom nav and player control bar respect safe areas
@@ -49,6 +51,13 @@
         min-height: 44px;
         display: flex;
         align-items: center;
+
+        > [class*='slider-container'] {
+            flex: 1 1 auto;
+            width: 100%;
+            min-width: 0;
+            height: 44px;
+        }
     }
 
     [class*='seek-bar-container'] [class*='thumb'] {

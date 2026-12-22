@@ -338,6 +338,14 @@ const Player = () => {
         video.setPaused(true);
     }, []);
 
+    const onTogglePlayRequested = React.useCallback(() => {
+        if (video.state.paused) {
+            onPlayRequested();
+        } else {
+            onPauseRequested();
+        }
+    }, [video.state.paused, onPlayRequested, onPauseRequested]);
+
     const onPauseRequestedDebounced = React.useCallback(debounce(onPauseRequested, 200), []);
     const onMuteRequested = React.useCallback(() => {
         video.setMuted(true);
@@ -1286,6 +1294,7 @@ const Player = () => {
                 seekTo={commitSeek}
                 setPlaybackSpeed={onPlaybackSpeedChanged}
                 toggleControls={toggleControlsOverlay}
+                togglePlay={onTogglePlayRequested}
                 playNext={onNextVideoRequested}
                 reportCreditsStart={onCreditsStartReported}
                 reportMarks={onMarksReported}
