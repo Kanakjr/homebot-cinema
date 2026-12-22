@@ -76,6 +76,7 @@ const Passcode = ({ status, onDone }) => {
     const codeRef = React.useRef(code);
     codeRef.current = code;
     const busyRef = React.useRef(false);
+    const autoTriedRef = React.useRef(false);
 
     const submit = async () => {
         const passcode = codeRef.current;
@@ -97,6 +98,19 @@ const Passcode = ({ status, onDone }) => {
             setBusy(false);
         }
     };
+    const submitRef = React.useRef(submit);
+    submitRef.current = submit;
+
+    React.useEffect(() => {
+        if (code.length < 6) {
+            autoTriedRef.current = false;
+            return;
+        }
+        if (!setup && usePad && code.length === 6 && !busy && !autoTriedRef.current) {
+            autoTriedRef.current = true;
+            submitRef.current();
+        }
+    }, [code, setup, usePad, busy]);
     const onEnter = (e) => { if (e.key === 'Enter') submit(); };
 
     return (

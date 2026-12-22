@@ -41,9 +41,16 @@ const ResumeOverlay = ({ streamUrl, timeMs, durationMs, paused, live, controlsHi
     const [queue, setQueue] = React.useState(V.getQueue);
     const [token, setToken] = React.useState(V.getToken);
     const [dismissedId, setDismissedId] = React.useState(null);
+    const [drawerOpen, setDrawerOpen] = React.useState(false);
 
     React.useEffect(() => V.subscribeQueue(setQueue), []);
     React.useEffect(() => V.subscribe(setToken), []);
+    React.useEffect(() => {
+        if (!drawerOpen) return undefined;
+        const onKey = (e) => { if (e.key === 'Escape') setDrawerOpen(false); };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [drawerOpen]);
 
     const fileId = ref ? ref.id : null;
     React.useEffect(() => {
@@ -100,7 +107,8 @@ const ResumeOverlay = ({ streamUrl, timeMs, durationMs, paused, live, controlsHi
         return idx >= 0 ? idx : queue.index;
     }, [queueActive, queue.items, queue.index, ref]);
 
-    const prevItem = currentIndex > 0 ? queue.items[currentIndex - 1] : null;
+    const currentItem = currentIndex >= 0 ? queue.items[currentIndex] : null;
+    const currentTitle = currentItem && currentItem.name ? currentItem.name : '';
     const nextItem = currentIndex >= 0 && currentIndex < queue.items.length - 1 ? queue.items[currentIndex + 1] : null;
 
     const jumpTo = React.useCallback(async (targetIdx) => {
@@ -146,67 +154,123 @@ const ResumeOverlay = ({ streamUrl, timeMs, durationMs, paused, live, controlsHi
     if (!ref || !queueActive || live) return null;
 
     const remainingMs = known && Number.isFinite(timeMs) ? Math.max(0, durationMs - timeMs) : null;
-    const showUpNext = !!nextItem && !dismissed && !menusOpen && known && durationMs > 15000 && remainingMs !== null && remainingMs <= UP_NEXT_WINDOW_MS && remainingMs > 0;
-    const showHud = queue.items.length > 1 && !controlsHidden && !menusOpen;
-    if (!showUpNext && !showHud) return null;
+    const showTitle = !!currentTitle && !controlsHidden && !menusOpen && !drawerOpen;
+    const showUpNext = !!nextItem && !dismissed && !menusOpen && !drawerOpen && known && durationMs > 15000 && remainingMs !== null && remainingMs <= UP_NEXT_WINDOW_MS && remainingMs > 0;
+    const showDrawerTab = queue.items.length > 1 && !controlsHidden && !menusOpen && !drawerOpen;
+    if (!showTitle && !showUpNext && !showDrawerTab && !drawerOpen) return null;
 
     const countdownSec = remainingMs !== null ? Math.max(1, Math.ceil(remainingMs / 1000)) : 0;
 
     return (
-        <div
-            className={styles['player-hud']}
-            onMouseDown={stop}
-            onClick={stop}
-            onDoubleClick={stop}
-            onTouchEnd={stop}
-        >
-            {showHud ? (
-                <div className={styles['queue-bar']} role="toolbar" aria-label="Vault playlist controls">
-                    <button type="button" className={styles['q-btn']} disabled={!prevItem} onClick={() => jumpTo(currentIndex - 1)} title="Previous video">⏮ Prev</button>
-                    <span className={styles['q-pos']}>{queue.shuffle ? '🔀 ' : ''}{currentIndex + 1} / {queue.items.length}</span>
-                    <button
-                        type="button"
-                        className={styles['q-btn']}
-                        aria-pressed={queue.shuffle}
-                        title="Shuffle remaining videos"
-                        onClick={() => V.reshuffleQueue(ref.id)}
+        <React.Fragment>
+            {showTitle ? (
+                <div className={styles['player-title']} title={currentTitle}>
+                    <span className={styles['player-title-text']}>{currentTitle}</span>
+                </div>
+            ) : null}
+            {showDrawerTab ? (
+                <button
+                    type="button"
+                    className={styles['folder-drawer-tab']}
+                    aria-label="Show videos in this folder"
+                    title="Videos in this folder"
+                    onClick={(e) => { e.stopPropagation(); setDrawerOpen(true); }}
+                    onPointerDown={stop}
+                    onTouchEnd={stop}
+                >
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M15 6l-6 6 6 6" />
+                    </svg>
+                </button>
+            ) : null}
+
+            {drawerOpen ? (
+                <div
+                    className={styles['folder-drawer-scrim']}
+                    onMouseDown={stop}
+                    onPointerDown={stop}
+                    onClick={(e) => { e.stopPropagation(); setDrawerOpen(false); }}
+                >
+                    <aside
+                        className={styles['folder-drawer']}
+                        role="dialog"
+                        aria-label="Videos in this folder"
+                        onClick={stop}
                     >
-                        Shuffle
-                    </button>
-                    <button
-                        type="button"
-                        className={styles['q-btn']}
-                        aria-pressed={queue.autoNext}
-                        title="Toggle Auto-next"
-                        onClick={() => V.setAutoNext(!queue.autoNext)}
-                    >
-                        Auto-next: {queue.autoNext ? 'On' : 'Off'}
-                    </button>
-                    <button type="button" className={styles['q-btn']} disabled={!nextItem} onClick={() => jumpTo(currentIndex + 1)} title="Next video">Next ⏭</button>
+                        <div className={styles['folder-drawer-head']}>
+                            <div>
+                                <div className={styles['folder-drawer-title']}>In this folder</div>
+                                <div className={styles['folder-drawer-sub']}>{currentIndex + 1} of {queue.items.length} videos</div>
+                            </div>
+                            <button
+                                type="button"
+                                className={styles['folder-drawer-close']}
+                                aria-label="Close folder videos"
+                                onClick={() => setDrawerOpen(false)}
+                            >
+                                ×
+                            </button>
+                        </div>
+                        <div className={styles['folder-drawer-list']}>
+                            {queue.items.map((item, idx) => {
+                                const active = idx === currentIndex;
+                                return (
+                                    <button
+                                        key={item.id}
+                                        type="button"
+                                        className={active ? `${styles['folder-drawer-item']} ${styles['active']}` : styles['folder-drawer-item']}
+                                        onClick={() => {
+                                            setDrawerOpen(false);
+                                            if (!active) jumpTo(idx);
+                                        }}
+                                    >
+                                        <span className={styles['folder-drawer-thumb']}>
+                                            <Thumb id={item.id} label="▶" />
+                                            {item.durationMs ? <span className={styles['duration']}>{duration(item.durationMs)}</span> : null}
+                                        </span>
+                                        <span className={styles['folder-drawer-meta']}>
+                                            <span className={styles['folder-drawer-name']}>{item.name}</span>
+                                            <span className={styles['folder-drawer-state']}>
+                                                {active ? 'Now playing' : `#${idx + 1}`}
+                                            </span>
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </aside>
                 </div>
             ) : null}
 
             {showUpNext ? (
-                <div className={styles['up-next']} role="region" aria-label="Up next">
-                    <div className={styles['up-next-thumb']}>
-                        <Thumb id={nextItem.id} label="▶" />
-                        {nextItem.durationMs ? <span className={styles['duration']}>{duration(nextItem.durationMs)}</span> : null}
-                    </div>
-                    <div className={styles['up-next-info']}>
-                        <div className={styles['up-next-eyebrow']}>
-                            {queue.autoNext ? `${queue.shuffle ? 'Shuffled · ' : ''}Up next in ${countdownSec}s` : 'Next in queue'} · {currentIndex + 2}/{queue.items.length}
+                <div
+                    className={styles['player-hud']}
+                    onMouseDown={stop}
+                    onClick={stop}
+                    onDoubleClick={stop}
+                    onTouchEnd={stop}
+                >
+                    <div className={styles['up-next']} role="region" aria-label="Up next">
+                        <div className={styles['up-next-thumb']}>
+                            <Thumb id={nextItem.id} label="▶" />
+                            {nextItem.durationMs ? <span className={styles['duration']}>{duration(nextItem.durationMs)}</span> : null}
                         </div>
-                        <div className={styles['up-next-title']}>{nextItem.name}</div>
-                        <div className={styles['up-next-actions']}>
-                            <button type="button" className={styles['up-next-play']} onClick={() => jumpTo(currentIndex + 1)}>▶ Play now</button>
-                            <button type="button" className={styles['up-next-dismiss']} onClick={() => setDismissedId(ref.id)}>
-                                {queue.autoNext ? 'Cancel' : 'Dismiss'}
-                            </button>
+                        <div className={styles['up-next-info']}>
+                            <div className={styles['up-next-eyebrow']}>
+                                {queue.autoNext ? `${queue.shuffle ? 'Shuffled · ' : ''}Up next in ${countdownSec}s` : 'Next in queue'} · {currentIndex + 2}/{queue.items.length}
+                            </div>
+                            <div className={styles['up-next-title']}>{nextItem.name}</div>
+                            <div className={styles['up-next-actions']}>
+                                <button type="button" className={styles['up-next-play']} onClick={() => jumpTo(currentIndex + 1)}>▶ Play now</button>
+                                <button type="button" className={styles['up-next-dismiss']} onClick={() => setDismissedId(ref.id)}>
+                                    {queue.autoNext ? 'Cancel' : 'Dismiss'}
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
             ) : null}
-        </div>
+        </React.Fragment>
     );
 };
 

@@ -7,7 +7,14 @@ const PropTypes = require('prop-types');
 const { api } = require('stremio/common/serverApi');
 const styles = require('./styles.less');
 
-const VaultTile = ({ admin }) => {
+const LockIcon = () => (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="4" y="11" width="16" height="10" rx="2" />
+        <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </svg>
+);
+
+const VaultTile = ({ admin, variant }) => {
     const [status, setStatus] = React.useState(null);
     React.useEffect(() => {
         if (!admin) return undefined;
@@ -16,6 +23,14 @@ const VaultTile = ({ admin }) => {
         return () => { alive = false; };
     }, [admin]);
     if (!admin || !status) return null;
+    if (variant === 'action') {
+        const title = !status.configured ? 'Locked folder (set up)' : (status.online ? 'Locked folder' : 'Locked folder (drive offline)');
+        return (
+            <a className={styles['action-btn']} href="#/vault" title={title} aria-label={title}>
+                <LockIcon />
+            </a>
+        );
+    }
     const sub = !status.configured ? 'Set a passcode to start' : (status.online ? 'Opens with your passcode' : 'Drive not connected');
     return (
         <a className={styles['tile']} href="#/vault">
@@ -28,6 +43,6 @@ const VaultTile = ({ admin }) => {
         </a>
     );
 };
-VaultTile.propTypes = { admin: PropTypes.bool };
+VaultTile.propTypes = { admin: PropTypes.bool, variant: PropTypes.string };
 
 module.exports = VaultTile;

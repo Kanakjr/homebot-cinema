@@ -41,6 +41,22 @@ const VaultBrowser = ({ folder, autolockMin, onAutolockChanged }) => {
     const [moveIds, setMoveIds] = React.useState([]);
     const [manageOpen, setManageOpen] = React.useState(false);
     const [statusMsg, setStatusMsg] = React.useState('');
+    const [openMenu, setOpenMenu] = React.useState(null);
+
+    React.useEffect(() => {
+        if (!openMenu) return undefined;
+        const onPointerDown = (e) => {
+            if (e.target && typeof e.target.closest === 'function' && e.target.closest('[data-vault-menu]')) return;
+            setOpenMenu(null);
+        };
+        const onKey = (e) => { if (e.key === 'Escape') setOpenMenu(null); };
+        document.addEventListener('pointerdown', onPointerDown, true);
+        document.addEventListener('keydown', onKey);
+        return () => {
+            document.removeEventListener('pointerdown', onPointerDown, true);
+            document.removeEventListener('keydown', onKey);
+        };
+    }, [openMenu]);
 
     const patchPrefs = React.useCallback((patch) => {
         setPrefs(V.updatePrefs(patch));
@@ -54,6 +70,7 @@ const VaultBrowser = ({ folder, autolockMin, onAutolockChanged }) => {
     React.useEffect(() => {
         setLimit(PAGE);
         setSelected(new Set());
+        setOpenMenu(null);
     }, [folder, q, prefs.recursive, prefs.scope, prefs.sort, prefs.dir, prefs.status, prefs.playable, prefs.ext, prefs.duration, prefs.resolution]);
 
     const load = React.useCallback(async () => {
@@ -282,6 +299,13 @@ const VaultBrowser = ({ folder, autolockMin, onAutolockChanged }) => {
     };
 
     const pathCrumbs = crumbs(folder);
+    const parentCrumb = pathCrumbs.length > 1 ? pathCrumbs[pathCrumbs.length - 2] : null;
+    const showStickyNav = Boolean(parentCrumb || q || prefs.recursive);
+    const goBack = () => {
+        setQuery('');
+        patchPrefs({ recursive: false });
+        if (parentCrumb) openFolder(parentCrumb.path);
+    };
     const title = q ? `Search: ${q}` : (prefs.recursive ? `${pathCrumbs[pathCrumbs.length - 1].name} · All videos` : pathCrumbs[pathCrumbs.length - 1].name);
     const totalCount = data ? (data.total ?? files.length) : 0;
     const activeFilterCount = countActiveFilters(prefs);
@@ -310,8 +334,28 @@ const VaultBrowser = ({ folder, autolockMin, onAutolockChanged }) => {
         );
     };
 
+    const crumbsNav = (
+        <nav className={styles['crumbs']} aria-label="Folder">
+            {pathCrumbs.map((c, i) => (
+                <React.Fragment key={c.path || '__root'}>
+                    {i ? <span className={styles['crumb-sep']} aria-hidden="true">/</span> : null}
+                    <button type="button" className={styles['crumb']} disabled={i === pathCrumbs.length - 1 && !q && !prefs.recursive} onClick={() => { setQuery(''); patchPrefs({ recursive: false }); openFolder(c.path); }}>{c.name}</button>
+                </React.Fragment>
+            ))}
+        </nav>
+    );
+
     return (
         <div className={styles['page']}>
+            {showStickyNav ? (
+                <div className={styles['sticky-nav']} role="navigation" aria-label="Folder navigation">
+                    <button type="button" className={styles['back-btn']} onClick={goBack}>
+                        ← {parentCrumb ? 'Back' : 'Clear'}
+                    </button>
+                    {crumbsNav}
+                </div>
+            ) : null}
+
             <PageHeader
                 eyebrow="Locked folder"
                 title={title}
@@ -329,14 +373,7 @@ const VaultBrowser = ({ folder, autolockMin, onAutolockChanged }) => {
             />
 
             <div className={styles['toolbar']} role="toolbar" aria-label="Library controls">
-                <nav className={styles['crumbs']} aria-label="Folder">
-                    {pathCrumbs.map((c, i) => (
-                        <React.Fragment key={c.path || '__root'}>
-                            {i ? <span className={styles['crumb-sep']} aria-hidden="true">/</span> : null}
-                            <button type="button" className={styles['crumb']} disabled={i === pathCrumbs.length - 1 && !q && !prefs.recursive} onClick={() => { setQuery(''); patchPrefs({ recursive: false }); openFolder(c.path); }}>{c.name}</button>
-                        </React.Fragment>
-                    ))}
-                </nav>
+                {!showStickyNav ? crumbsNav : null}
 
                 <div className={styles['search-group']} role="group" aria-label="Search">
                     <input
@@ -517,7 +554,14 @@ const VaultBrowser = ({ folder, autolockMin, onAutolockChanged }) => {
             {folders.length ? (
                 <div className={styles['folders']}>
                     {folders.map((f) => (
-                        <div key={f.path} className={styles['folder-card']}>
+                        <div
+                            key={f.path}
+                            className={openMenu === `folder:${f.path}` ? `${styles['folder-card']} ${styles['menu-open']}` : styles['folder-card']}
+                            onContextMenu={(e) => {
+                                e.preventDefault();
+                                setOpenMenu(`folder:${f.path}`);
+                            }}
+                        >
                             <button type="button" className={styles['folder']} onClick={() => openFolder(f.path)}>
                                 <div className={styles['thumb']}>
                                     <Thumb id={f.coverId} label="📁" />
@@ -527,10 +571,27 @@ const VaultBrowser = ({ folder, autolockMin, onAutolockChanged }) => {
                                 <div className={styles['name']}>{f.name}</div>
                                 <div className={styles['meta']}>{[f.bytes ? formatBytes(f.bytes) : null, f.count === 0 ? 'Empty folder' : null].filter(Boolean).join(' · ')}</div>
                             </button>
-                            <div className={styles['folder-actions']}>
-                                <button type="button" className={styles['mini-btn']} aria-label={`Rename folder ${f.name}`} title="Rename folder" onClick={() => renameFolder(f)}>✎</button>
-                                {f.count === 0 ? (
-                                    <button type="button" className={styles['mini-btn']} aria-label={`Delete empty folder ${f.name}`} title="Delete empty folder" onClick={() => deleteFolder(f)}>🗑</button>
+                            <div className={styles['menu-anchor']} data-vault-menu="1">
+                                <button
+                                    type="button"
+                                    className={styles['card-menu-btn']}
+                                    aria-label={`More actions for folder ${f.name}`}
+                                    aria-expanded={openMenu === `folder:${f.path}`}
+                                    onClick={(e) => {
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        setOpenMenu((m) => (m === `folder:${f.path}` ? null : `folder:${f.path}`));
+                                    }}
+                                >
+                                    ⋯
+                                </button>
+                                {openMenu === `folder:${f.path}` ? (
+                                    <div className={styles['card-menu']} role="menu">
+                                        <button type="button" role="menuitem" onClick={() => { setOpenMenu(null); renameFolder(f); }}>Rename folder</button>
+                                        {f.count === 0 ? (
+                                            <button type="button" role="menuitem" className={styles['danger-item']} onClick={() => { setOpenMenu(null); deleteFolder(f); }}>Delete empty folder</button>
+                                        ) : null}
+                                    </div>
                                 ) : null}
                             </div>
                         </div>
@@ -591,11 +652,30 @@ const VaultBrowser = ({ folder, autolockMin, onAutolockChanged }) => {
                                                     : <span className={styles['col-muted']}>Unwatched</span>}
                                         </td>
                                         <td className={styles['col-actions']}>
-                                            <button type="button" className={styles['mini-btn']} aria-label={`Info for ${f.name}`} title="Media info & thumbnail" onClick={() => setInspectFile(f)}>ⓘ</button>
-                                            <button type="button" className={styles['mini-btn']} aria-label={st === 'watched' ? `Mark ${f.name} unwatched` : `Mark ${f.name} watched`} title={st === 'watched' ? 'Mark unwatched' : 'Mark watched'} onClick={() => toggleWatched(f)}>{st === 'watched' ? '○' : '✓'}</button>
-                                            <button type="button" className={styles['mini-btn']} aria-label={`Rename ${f.name}`} title="Rename" onClick={() => renameSingle(f)}>✎</button>
-                                            <button type="button" className={styles['mini-btn']} aria-label={`Move ${f.name}`} title="Move to folder" onClick={() => setMoveIds([f.id])}>📁</button>
-                                            <button type="button" className={styles['mini-btn']} aria-label={`Delete ${f.name}`} title="Delete" onClick={() => removeSingle(f)}>🗑</button>
+                                            <div className={styles['row-menu-anchor']} data-vault-menu="1">
+                                                <button
+                                                    type="button"
+                                                    className={styles['mini-btn']}
+                                                    aria-label={`More actions for ${f.name}`}
+                                                    aria-expanded={openMenu === `row:${f.id}`}
+                                                    onClick={(e) => {
+                                                        e.preventDefault();
+                                                        e.stopPropagation();
+                                                        setOpenMenu((m) => (m === `row:${f.id}` ? null : `row:${f.id}`));
+                                                    }}
+                                                >
+                                                    ⋯
+                                                </button>
+                                                {openMenu === `row:${f.id}` ? (
+                                                    <div className={styles['card-menu']} role="menu">
+                                                        <button type="button" role="menuitem" onClick={() => { setOpenMenu(null); setInspectFile(f); }}>Info & thumbnail</button>
+                                                        <button type="button" role="menuitem" onClick={() => { setOpenMenu(null); toggleWatched(f); }}>{st === 'watched' ? 'Mark unwatched' : 'Mark watched'}</button>
+                                                        <button type="button" role="menuitem" onClick={() => { setOpenMenu(null); renameSingle(f); }}>Rename</button>
+                                                        <button type="button" role="menuitem" onClick={() => { setOpenMenu(null); setMoveIds([f.id]); }}>Move to folder</button>
+                                                        <button type="button" role="menuitem" className={styles['danger-item']} onClick={() => { setOpenMenu(null); removeSingle(f); }}>Delete</button>
+                                                    </div>
+                                                ) : null}
+                                            </div>
                                         </td>
                                     </tr>
                                 );
@@ -610,7 +690,18 @@ const VaultBrowser = ({ folder, autolockMin, onAutolockChanged }) => {
                         const resTag = formatResolution(f.width, f.height);
                         const checked = selected.has(f.id);
                         return (
-                            <div key={f.id} className={checked ? `${styles['video']} ${styles['video-selected']}` : styles['video']}>
+                            <div
+                                key={f.id}
+                                className={[
+                                    styles['video'],
+                                    checked ? styles['video-selected'] : '',
+                                    openMenu === `file:${f.id}` ? styles['menu-open'] : '',
+                                ].filter(Boolean).join(' ')}
+                                onContextMenu={(e) => {
+                                    e.preventDefault();
+                                    setOpenMenu(`file:${f.id}`);
+                                }}
+                            >
                                 <label className={selectMode || checked ? `${styles['check-wrap']} ${styles['always']}` : styles['check-wrap']}>
                                     <input
                                         type="checkbox"
@@ -636,11 +727,30 @@ const VaultBrowser = ({ folder, autolockMin, onAutolockChanged }) => {
                                     <div className={styles['name']}>{f.name}</div>
                                     <div className={styles['meta']}>{[(q || prefs.recursive) ? f.folder : null, formatDate(f.mtime), formatBytes(f.size)].filter(Boolean).join(' · ')}</div>
                                 </button>
-                                <div className={styles['card-actions']}>
-                                    <button type="button" className={styles['card-act']} aria-label={`Info for ${f.name}`} title="Media info & thumbnail" onClick={() => setInspectFile(f)}>ⓘ</button>
-                                    <button type="button" className={styles['card-act']} aria-label={st === 'watched' ? `Mark ${f.name} unwatched` : `Mark ${f.name} watched`} title={st === 'watched' ? 'Mark unwatched' : 'Mark watched'} onClick={() => toggleWatched(f)}>{st === 'watched' ? '○' : '✓'}</button>
-                                    <button type="button" className={styles['card-act']} aria-label={`Move ${f.name}`} title="Move to folder" onClick={() => setMoveIds([f.id])}>📁</button>
-                                    <button type="button" className={styles['card-act']} aria-label={`Delete ${f.name}`} title="Delete" onClick={() => removeSingle(f)}>🗑</button>
+                                <div className={styles['menu-anchor']} data-vault-menu="1">
+                                    <button
+                                        type="button"
+                                        className={styles['card-menu-btn']}
+                                        aria-label={`More actions for ${f.name}`}
+                                        aria-expanded={openMenu === `file:${f.id}`}
+                                        onClick={(e) => {
+                                            e.preventDefault();
+                                            e.stopPropagation();
+                                            setOpenMenu((m) => (m === `file:${f.id}` ? null : `file:${f.id}`));
+                                        }}
+                                    >
+                                        ⋯
+                                    </button>
+                                    {openMenu === `file:${f.id}` ? (
+                                        <div className={styles['card-menu']} role="menu">
+                                            <button type="button" role="menuitem" onClick={() => { setOpenMenu(null); setInspectFile(f); }}>Info & thumbnail</button>
+                                            <button type="button" role="menuitem" onClick={() => { setOpenMenu(null); toggleWatched(f); }}>{st === 'watched' ? 'Mark unwatched' : 'Mark watched'}</button>
+                                            <button type="button" role="menuitem" onClick={() => { setOpenMenu(null); toggleSelectId(f.id); }}>{checked ? 'Deselect' : 'Select'}</button>
+                                            <button type="button" role="menuitem" onClick={() => { setOpenMenu(null); renameSingle(f); }}>Rename</button>
+                                            <button type="button" role="menuitem" onClick={() => { setOpenMenu(null); setMoveIds([f.id]); }}>Move to folder</button>
+                                            <button type="button" role="menuitem" className={styles['danger-item']} onClick={() => { setOpenMenu(null); removeSingle(f); }}>Delete</button>
+                                        </div>
+                                    ) : null}
                                 </div>
                             </div>
                         );
@@ -699,6 +809,11 @@ const VaultRoute = () => {
     const [token, setTokenState] = React.useState(V.getToken());
     const [status, setStatus] = React.useState(null);
     const [error, setError] = React.useState('');
+    const scrollRef = React.useRef(null);
+
+    React.useEffect(() => {
+        if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    }, [folder]);
 
     React.useEffect(() => V.subscribe(setTokenState), []);
     const loadStatus = React.useCallback(() => {
@@ -712,8 +827,8 @@ const VaultRoute = () => {
     React.useEffect(() => { loadStatus(); }, [loadStatus, token]);
 
     return (
-        <MainNavBars className={styles['route']} route={'library'}>
-            <div className={styles['scroll']}>
+        <MainNavBars className={styles['route']} route={'server'}>
+            <div ref={scrollRef} className={styles['scroll']}>
                 {error ? <div className={styles['page']}><div className={styles['error']}>{error}</div></div> : null}
                 {!error && status && !token ? <Passcode status={status} onDone={loadStatus} /> : null}
                 {!error && status && token ? (
