@@ -82,12 +82,6 @@ const Library = ({ model }) => {
                                 eyebrow="Library"
                                 title={model === 'library' ? 'Your library' : 'Continue watching'}
                                 subtitle={library.catalog.length ? `${library.catalog.length}${hasNextPage ? '+' : ''} title${library.catalog.length === 1 ? '' : 's'}` : null}
-                                actions={
-                                    <div className={styles['server-switch']}>
-                                        <span className={styles['on']}>{t('HOMEBOT_YOUR_LIBRARY', 'Your library')}</span>
-                                        <a href="#/server">{t('HOMEBOT_ON_SERVER', 'On server')}</a>
-                                    </div>
-                                }
                             />
                         </div>
                         <div className={styles['selectable-inputs-container']}>

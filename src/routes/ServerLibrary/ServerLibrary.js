@@ -111,10 +111,6 @@ const ServerLibrary = () => {
 
     return (
         <div className={styles['page']}>
-            <div className={styles['switch']}>
-                <a href="#/library">{t('HOMEBOT_YOUR_LIBRARY', 'Your library')}</a>
-                <span className={styles['on']}>{t('HOMEBOT_ON_SERVER', 'On server')}</span>
-            </div>
             <PageHeader
                 eyebrow="HomeBot Cinema"
                 title="On your server"
@@ -127,6 +123,7 @@ const ServerLibrary = () => {
                                 {scan && scan.running ? 'Scanning…' : '⟳ Scan library'}
                             </button>
                             : null}
+                        <PluginSlot name="serverLibraryTiles" admin={admin} variant="action" />
                     </>
                 }
             />
@@ -154,8 +151,6 @@ const ServerLibrary = () => {
             <div className={styles['grid']}>
                 {data ? data.items.map((item) => <Card key={item.id} item={item} admin={admin} />) : null}
             </div>
-            {/* plugin tiles (slot serverLibraryTiles), e.g. the Locked folder */}
-            <PluginSlot name="serverLibraryTiles" admin={admin} />
         </div>
     );
 };

@@ -74,14 +74,19 @@ const Board = () => {
         .filter(({ catalog }) => catalog.content?.type === 'Ready')
         .map(({ catalog }) => ({ key: rowPrefs.rowKey(catalog), title: translate.catalogTitle(catalog) || 'Row', hidden: prefs.hidden.includes(rowPrefs.rowKey(catalog)) })), [allRows, prefs, translate]);
     const excludeIds = React.useMemo(() => continueWatchingPreview.items.map((item) => item.id), [continueWatchingPreview.items]);
-    // hero banner: a mix from the first catalogs that have loaded, minus what is already watched or in Continue watching
+    // personalized hero picks reported by boardRows plugins (e.g. For You) — falls back to catalogs when absent
+    const [pluginHeroItems, setPluginHeroItems] = React.useState([]);
+    const onPluginHeroItems = React.useCallback((items) => {
+        setPluginHeroItems(Array.isArray(items) ? items : []);
+    }, []);
+    // hero banner: personalized picks first, then a mix from the first catalogs, minus watched / Continue watching
     const heroItems = React.useMemo(() => pickHeroItems(
         catalogRows
             .filter(({ catalog }) => catalog.content?.type === 'Ready')
             .slice(0, 4)
             .map(({ catalog }) => catalog.content.content),
-        { exclude: new Set(excludeIds) }
-    ), [catalogRows, excludeIds]);
+        { preferred: pluginHeroItems, exclude: new Set(excludeIds) }
+    ), [catalogRows, pluginHeroItems, excludeIds]);
     return (
         <div className={styles['board-container']}>
             <EventModal />
@@ -126,7 +131,7 @@ const Board = () => {
                     {
                         hasBoardRows ?
                             <div className={styles['board-plugin-rows']}>
-                                <PluginSlot name={'boardRows'} profileId={profileId} excludeIds={excludeIds} />
+                                <PluginSlot name={'boardRows'} profileId={profileId} excludeIds={excludeIds} onHeroItems={onPluginHeroItems} />
                             </div>
                             :
                             null

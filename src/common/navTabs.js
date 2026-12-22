@@ -7,6 +7,7 @@ const BASE_TABS = [
     { id: 'board', label: 'Home', icon: 'home', href: '/' },
     { id: 'discover', label: 'Discover', icon: 'discover', href: '/discover' },
     { id: 'library', label: 'Library', icon: 'library', href: '/library' },
+    { id: 'server', label: 'Server', icon: 'movies', href: '/server' },
     { id: 'calendar', label: 'Calendar', icon: 'calendar', href: '/calendar' },
     { id: 'downloads', label: 'Downloads', icon: 'download', href: '/downloads' },
     { id: 'settings', label: 'SETTINGS', icon: 'settings', href: '/settings' },

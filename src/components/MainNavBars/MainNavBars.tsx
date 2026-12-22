@@ -23,7 +23,7 @@ const MainNavBars = memo(({ className, route, query, children }: Props) => {
     const isAdmin = !!(window as unknown as { ssoIsAdmin?: boolean }).ssoIsAdmin;
     const fresh = useNewOnServer();
     const tabs = React.useMemo(() => navTabs(isAdmin)
-        .map((tab: { id: string, label: string, icon: string, href: string }) => (tab.id === 'library' && fresh.length > 0 ? { ...tab, badge: fresh.length, badgeTitle: `New on your server: ${fresh.map((i: { title: string }) => i.title).join(', ')}` } : tab)), [isAdmin, fresh]);
+        .map((tab: { id: string, label: string, icon: string, href: string }) => (tab.id === 'server' && fresh.length > 0 ? { ...tab, badge: fresh.length, badgeTitle: `New on your server: ${fresh.map((i: { title: string }) => i.title).join(', ')}` } : tab)), [isAdmin, fresh]);
     const navRoute = route === 'continue_watching' ? 'library' : (route ?? '');
     // HomeBot: once the page is scrolled, the header gets a divider and shadow so the content's top edge reads as a
     // scroll edge (vertical scrollers only: the horizontal rows scroll sideways and must not reset it)

@@ -41,4 +41,19 @@ describe('Home hero banner picker', () => {
         expect(pickHeroItems([movies]).length).toBe(MAX_SLIDES);
         expect(pickHeroItems([movies, shows], { maxSlides: 5 }).length).toBe(5);
     });
+
+    it('leads with personalized preferred picks, dedupes, skips excluded/watched, and backfills from catalogs', () => {
+        const preferred = [
+            mk(99, 'movie'),
+            mk(98, 'series', { watched: true }),
+            mk(97, 'series'),
+            mk(99, 'movie'),
+            { id: 'kitsu:1', type: 'series' },
+            mk(96, 'movie'),
+        ];
+        const out = pickHeroItems([movies, shows], { preferred, exclude: new Set(['tt96']) });
+        expect(out.slice(0, 2).map((i) => i.id)).toEqual(['tt99', 'tt97']);
+        expect(out.length).toBe(MAX_SLIDES);
+        expect(out.some((i) => i.id === 'tt98' || i.id === 'tt96')).toBe(false);
+    });
 });

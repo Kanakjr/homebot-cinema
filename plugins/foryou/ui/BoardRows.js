@@ -7,7 +7,7 @@ const RecoRow = require('./RecoRow');
 const state = require('./state');
 const styles = require('./styles');
 
-const BoardRows = ({ profileId, excludeIds }) => {
+const BoardRows = ({ profileId, excludeIds, onHeroItems }) => {
     const [data, setData] = React.useState(null);
     const [loading, setLoading] = React.useState(true);
 
@@ -43,6 +43,36 @@ const BoardRows = ({ profileId, excludeIds }) => {
         }
     }, [load]);
 
+    // Feed personalized picks into the Home hero banner (zero extra API requests)
+    React.useEffect(() => {
+        if (typeof onHeroItems !== 'function') return;
+        const rows = data && Array.isArray(data.rows) ? data.rows : [];
+        if (rows.length === 0) {
+            onHeroItems([]);
+            return;
+        }
+        const preferred = [];
+        const seen = new Set();
+        for (const r of rows) {
+            for (const item of (Array.isArray(r.items) ? r.items : [])) {
+                if (!item || !item.id || seen.has(item.id)) continue;
+                seen.add(item.id);
+                preferred.push({
+                    id: item.id,
+                    type: item.type,
+                    name: item.name,
+                    poster: item.poster,
+                    releaseInfo: item.year ? String(item.year) : undefined,
+                    imdbRating: item.rating ? String(Number(item.rating).toFixed(1)) : undefined,
+                    description: Array.isArray(item.reasons) && item.reasons.length ? item.reasons.join(' · ') : undefined,
+                });
+                if (preferred.length >= 12) break;
+            }
+            if (preferred.length >= 12) break;
+        }
+        onHeroItems(preferred);
+    }, [data, onHeroItems]);
+
     if (loading && !data) {
         return (
             <div className={styles['board-section']} aria-busy="true">
@@ -75,6 +105,7 @@ const BoardRows = ({ profileId, excludeIds }) => {
 BoardRows.propTypes = {
     profileId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
     excludeIds: PropTypes.arrayOf(PropTypes.string),
+    onHeroItems: PropTypes.func,
 };
 
 module.exports = BoardRows;

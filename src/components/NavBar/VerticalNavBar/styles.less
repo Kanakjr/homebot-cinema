@@ -7,9 +7,9 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 1rem;
+    gap: 0.45rem;
     width: var(--vertical-nav-bar-size);
-    padding: 1rem 0;
+    padding: 0.65rem 0;
     overflow-y: auto;
     scrollbar-width: none;
     -ms-overflow-style: none;
@@ -19,9 +19,12 @@
     }
 
     .nav-tab-button {
-        width: calc(var(--vertical-nav-bar-size) - 1.2rem);
-        height: calc(var(--vertical-nav-bar-size) - 1.2rem);
-        min-height: 3.5rem;
+        flex: none;
+        width: calc(var(--vertical-nav-bar-size) - 1rem);
+        height: auto;
+        min-height: 3.4rem;
+        padding: 0.35rem 0.15rem;
+        box-sizing: border-box;
 
         // Settings and Admin sit together at the bottom of the rail
         &.pinned-bottom {

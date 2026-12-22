@@ -11,7 +11,7 @@ const styles = require('./styles');
 const ServerLibraryRoute = () => {
     const { id } = useParams();
     return (
-        <MainNavBars className={styles['route']} route={'library'}>
+        <MainNavBars className={styles['route']} route={'server'}>
             <div className={styles['scroll']}>
                 {id ? <ServerTitle key={id} id={id} /> : <ServerLibrary />}
             </div>
