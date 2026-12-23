@@ -93,7 +93,7 @@ Dev run: `CINEMA_DATA_DIR=<scratch> PORT=3099 NODE_ENV=development DEV_EMAIL=<ad
 `Emulation.setFocusEmulationEnabled` for focus-dependent syncs.
 
 ## Config
-Core env (see `.env.example`): `CF_TEAM_DOMAIN`, `CF_ACCESS_AUD`, `CF_ACCESS_AUD_PATHS` (a token limited to one path), `ADMIN_EMAILS`, `OWNER_PROFILE_NAME`, `CINEMA_PLUGINS`,
+Core env (see `.env.example`): `CF_TEAM_DOMAIN`, `CF_ACCESS_AUD`, `CF_ACCESS_AUD_PATHS` (a token limited to one path), `MCP_LOCAL_TOKEN` (home-network assistant, `/api/mcp` only), `ADMIN_EMAILS`, `OWNER_PROFILE_NAME`, `CINEMA_PLUGINS`,
 `CINEMA_DATA_DIR`, `STREMIO_SERVER_HOST/PORT`, `TRANSMISSION_HOST/PORT`, `LIBRARY_MOVIES_DIR`, `LIBRARY_TV_DIR`, `MEDIA_ROOTS`,
 `STREAM_ADDON_URL`, `TMDB_API_KEY`, `WATCH_REGION`, `PUBLIC_HOSTS`, `DASHBOARD_URL`, `HLS_FORCE_H264`, `DEFAULT_TRACKERS`, `STREAM_IDLE_MINUTES`.
 Plugin settings are listed in each `plugin.json`.

@@ -11,8 +11,11 @@
 //   CF_ACCESS_AUD    AUD tag(s) of the Access app(s), comma separated (strongly recommended)
 //   ADMIN_EMAILS     comma separated list of admin login emails   (required for admin)
 //   CF_ACCESS_AUD_PATHS  "<aud>=/api/mcp": an Access app whose tokens open that one path and nothing else (comma separated)
+//   MCP_LOCAL_TOKEN  an assistant on this home network signs in to /api/mcp with "Authorization: Bearer <it>" (32+ chars;
+//                    unset: off). It acts as the first ADMIN_EMAILS login and opens no other path.
 //   NODE_ENV=development + DEV_EMAIL=you@example.com  -> local dev bypass only
 
+const crypto = require('crypto');
 const { createRemoteJWKSet, jwtVerify } = require('jose');
 
 const norm = (s) => String(s || '').trim().toLowerCase();
@@ -42,6 +45,7 @@ function loadConfig(env = process.env) {
             .split(',')
             .map(norm)
             .filter(Boolean),
+        localToken: String(env.MCP_LOCAL_TOKEN || '').trim(),
         devEmail: env.NODE_ENV === 'development' ? norm(env.DEV_EMAIL) : '',
     };
 }
@@ -74,8 +78,20 @@ function createAuth({ db, env = process.env, jwks } = {}) {
         console.warn('[Auth] ADMIN_EMAILS is empty: nobody will have admin access.');
     }
 
+    // The local assistant key: one path, and never for a request that came in through Cloudflare.
+    const LOCAL_PATH = '/api/mcp';
+    const digest = (s) => crypto.createHash('sha256').update(s).digest();
+    function localAssistant(req) {
+        if (cfg.localToken.length < 32 || !cfg.admins.length || rawPath(req) !== LOCAL_PATH) return null;
+        if (req.headers['cf-ray'] || req.headers['cf-connecting-ip'] || req.headers['cf-access-jwt-assertion']) return null;
+        const sent = /^Bearer (\S+)$/.exec(String(req.headers.authorization || ''));
+        return sent && crypto.timingSafeEqual(digest(sent[1]), digest(cfg.localToken)) ? { email: cfg.admins[0], boundTo: LOCAL_PATH } : null;
+    }
+
     // Resolves to { email, boundTo } or null. Never throws. boundTo: the one path this login is limited to, else null.
     async function verifiedAccess(req) {
+        const local = localAssistant(req);
+        if (local) return local;
         if (cfg.devEmail) return { email: cfg.devEmail, boundTo: cfg.pathAuds.some((p) => p.path === rawPath(req)) ? rawPath(req) : null };
         if (!keySet) return null;
         const token = req.headers['cf-access-jwt-assertion'] || cookieValue(req.headers.cookie, 'CF_Authorization');

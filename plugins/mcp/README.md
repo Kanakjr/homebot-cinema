@@ -32,6 +32,11 @@ MCP_URL=https://cinema-mcp.example.com/api/mcp
 
 Switch the plugin on in Admin, Plugins (or `data/plugins.json`) and restart.
 
+**An assistant on the home network** (optional) can skip Cloudflare: set `MCP_LOCAL_TOKEN` to a random key of 32 characters
+or more, and have it call `/api/mcp` on the server's own address with `Authorization: Bearer <key>`. It acts as the first
+`ADMIN_EMAILS` login, so it can do whatever that login's link below allows. The key opens nothing else, and requests
+arriving through Cloudflare are refused.
+
 ## 3. Link a profile
 
 In the app: Settings, **AI assistants**, *Link this profile*. Then switch on downloading or following if wanted.

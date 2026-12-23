@@ -6,6 +6,7 @@ Read docs/plugins.md for the contract; setup steps are in `README.md` here, the 
 - **Sign-in is not ours.** Cloudflare Access (Managed OAuth) signs the person in; core accepts that app's tokens on
   `/api/mcp` only (`CF_ACCESS_AUD_PATHS`), and the plugin refuses every login without `req.login.boundTo`. No tokens,
   keys or OAuth code here. Never add the AUD to `CF_ACCESS_AUD`.
+  Core also accepts `MCP_LOCAL_TOKEN` (`server/auth.js`) for an assistant on the home network, on the same path only.
 - **A login is linked to one profile** (Settings, AI assistants; `server/links.js`). A PIN change or a deleted profile
   ends the link. Saving is on by default; downloading, following and seeing what is watched are off until switched on.
 - **Rules that must hold** (`test/mcp.nt.js`): nothing returned carries an email, profile name, path, release name,
