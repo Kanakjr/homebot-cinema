@@ -139,6 +139,87 @@ final class MetalFXTests: XCTestCase {
         try await verifyMPVRender(videoURL: videoURL, hwdec: "no", hdr: false, label: "sdr-sw")
     }
 
+    /// Plays whatever real clips are in Documents/upscale-test (copied there with devicectl) and counts dropped
+    /// frames with enhancement off and on. Skipped when there are none.
+    func testRealClipPlayback() async throws {
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("upscale-test")
+        let clips = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        try XCTSkipIf(clips.isEmpty, "no clips in Documents/upscale-test")
+
+        for clip in clips {
+            for enhance in [false, true] {
+                let view = await MainActor.run { () -> MetalFXRenderView in
+                    let v = MetalFXRenderView(frame: .zero)
+                    return v
+                }
+                let renderer = try XCTUnwrap(MetalFXRenderer(renderView: view))
+                let window = await MainActor.run { () -> UIWindow? in
+                    guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return nil }
+                    let win = UIWindow(windowScene: scene)
+                    win.rootViewController = UIViewController()
+                    win.rootViewController?.view.addSubview(view)
+                    win.makeKeyAndVisible()
+                    view.frame = win.bounds
+                    view.syncDrawableSize()
+                    return win
+                }
+                let counter = NSLock()
+                var frames = 0
+                renderer.onFramePixelBufferForTesting = { _ in counter.lock(); frames += 1; counter.unlock() }
+
+                let mpv = try XCTUnwrap(mpv_create())
+                for (k, v) in [("vo", "libmpv"), ("hwdec", "videotoolbox-copy"), ("ao", "null"), ("idle", "yes"),
+                               ("loop-file", "inf"), ("deband", enhance ? "yes" : "no"), ("msg-level", "all=warn")] {
+                    _ = mpv_set_option_string(mpv, k, v)
+                }
+                XCTAssertGreaterThanOrEqual(mpv_initialize(mpv), 0)
+                XCTAssertTrue(renderer.attach(mpv: mpv))
+                func prop(_ name: String) -> String {
+                    guard let p = mpv_get_property_string(mpv, name) else { return "0" }
+                    defer { mpv_free(p) }
+                    return String(cString: p)
+                }
+                var args: [UnsafeMutablePointer<CChar>?] = [strdup("loadfile"), strdup(clip.path), nil]
+                _ = args.withUnsafeMutableBufferPointer { buf in
+                    buf.baseAddress!.withMemoryRebound(to: UnsafePointer<CChar>?.self, capacity: buf.count) {
+                        mpv_command(mpv, $0)
+                    }
+                }
+                args.forEach { if let p = $0 { free(p) } }
+                for _ in 0..<50 where Int(prop("width")) == nil || prop("width") == "0" {
+                    try await Task.sleep(nanoseconds: 100_000_000)
+                }
+                let w = UInt32(prop("width")) ?? 0, h = UInt32(prop("height")) ?? 0
+                renderer.setConfig(enabled: enhance, videoW: w, videoH: h, aspect: Double(w) / Double(max(1, h)), panscan: 0, hdr: false)
+                renderer.updateLayerSize()
+
+                // settle (AI scaler loading), then measure
+                try await Task.sleep(nanoseconds: 5_000_000_000)
+                counter.lock(); frames = 0; counter.unlock()
+                let voDrops = Int(prop("frame-drop-count")) ?? 0
+                let decoderDrops = Int(prop("decoder-frame-drop-count")) ?? 0
+                let seconds = 60.0
+                try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                counter.lock(); let rendered = frames; counter.unlock()
+                let status = renderer.currentStatus()
+                let thermal = ["nominal", "fair", "serious", "critical"][ProcessInfo.processInfo.thermalState.rawValue]
+                print(String(format: "[playback] %@ %dx%d enhance=%d ai=x%.1f out=%dx%d fps=%.2f of %@ voDrops=%d decoderDrops=%d thermal=%@",
+                             clip.lastPathComponent, w, h, enhance ? 1 : 0, status.aiScale, status.outWidth, status.outHeight,
+                             Double(rendered) / seconds, prop("container-fps"),
+                             (Int(prop("frame-drop-count")) ?? 0) - voDrops,
+                             (Int(prop("decoder-frame-drop-count")) ?? 0) - decoderDrops, thermal))
+                renderer.detach()
+                mpv_terminate_destroy(mpv)
+                await MainActor.run {
+                    view.removeFromSuperview()
+                    window?.isHidden = true
+                }
+            }
+        }
+    }
+
     /// Times the whole chain on this device with 16-bit input, as the player feeds it.
     func testUpscalePipelineSpeed() throws {
         let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
