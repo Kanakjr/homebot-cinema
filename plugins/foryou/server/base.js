@@ -9,6 +9,15 @@ const BASE_VERSION = 1;
 //   gate: a title must have one of these genres (or gateKeywords) to be in the lane at all
 //   genres / keywords: what makes it a clear match; a title close to one of the lane's favourites also counts
 //   discover: candidate queries for the pool
+// "Trending in Hindi": the most popular Hindi titles on the subscriptions in India, refreshed daily. TMDB popularity,
+// not the services' own charts. Series need a recent episode, movies a recent release.
+const HOT = {
+    lang: 'hi', region: 'IN', maxEpisodes: 200, // more is a daily soap, which TMDB does not always label
+    seriesDays: 550, movieDays: 365, minVotes: 5, minRating: 5.5,
+    providers: { 8: 'Netflix', 119: 'Prime Video', 2336: 'JioHotstar', 237: 'SonyLIV' },
+    withoutGenreIds: [16, 99, 10762, 10763, 10764, 10766, 10767], // animation, documentary, kids, news, reality, soap, talk
+};
+
 const LANES = [
     {
         id: 'anime', title: 'Shonen & anime', label: 'Anime (shonen and more)',
@@ -86,12 +95,9 @@ const LANES = [
         ],
     },
     {
-        id: 'hindi', title: 'Big Hindi titles', label: 'Hindi shows and films',
+        id: 'hindi', title: 'Trending in Hindi', label: 'Hindi shows and films',
         language: 'hi', gate: null, genres: [],
-        discover: [
-            { type: 'series', lang: 'hi', sort: 'votes', minVotes: 150, minRating: 7.4 },
-            { type: 'movie', lang: 'hi', sort: 'votes', minVotes: 400, minRating: 7.2 },
-        ],
+        discover: [], // this row is what is streaming and popular right now: see HOT
     },
 ];
 const LANE_IDS = LANES.map((l) => l.id);
@@ -161,4 +167,4 @@ function normalizeBase(input) {
     };
 }
 
-module.exports = { LANES, LANE_IDS, CHOICES, DEFAULT_ANSWERS, BASE_VERSION, normalizeBase };
+module.exports = { LANES, LANE_IDS, CHOICES, DEFAULT_ANSWERS, BASE_VERSION, normalizeBase, HOT };

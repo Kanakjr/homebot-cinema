@@ -139,6 +139,7 @@
     margin-bottom: 1.75rem;
     content-visibility: auto;
     contain-intrinsic-size: auto 310px;
+    scroll-margin-top: 1rem;
 }
 
 .row-head {
@@ -503,6 +504,17 @@
     font-size: 0.78rem;
     font-weight: 600;
     color: rgba(255, 255, 255, 0.86);
+}
+
+button.taste-chip {
+    font-family: inherit;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+        border-color: rgba(255, 255, 255, 0.5);
+        color: #fff;
+    }
 }
 
 .filter-bar {

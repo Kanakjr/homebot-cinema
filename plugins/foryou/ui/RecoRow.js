@@ -26,7 +26,7 @@ const RecoRow = React.memo(({ row, onFeedback, seeAllHref, seeAllLabel, badge })
     if (!row || !Array.isArray(row.items) || row.items.length === 0) return null;
 
     return (
-        <section className={styles['row-block']} aria-label={row.title}>
+        <section id={`foryou-row-${row.id}`} className={styles['row-block']} aria-label={row.title}>
             <div className={styles['row-head']}>
                 <div className={styles['row-head-text']}>
                     <div className={styles['row-title']}>{row.title}</div>

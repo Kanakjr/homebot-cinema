@@ -95,6 +95,9 @@ const ForYouPage = () => {
     const isKid = !!data?.profile?.isKid;
     const taste = data?.taste;
     const hasBase = !!data?.hasBase;
+    // with a base profile each chip is one of the rows below
+    const laneRows = hasBase ? (data.rows || []).filter((r) => r.kind === 'lane') : [];
+    const jumpTo = (id) => document.getElementById(`foryou-row-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     const feedbackCount = (taste?.likedCount || 0) + (taste?.dismissedCount || 0);
 
     return (
@@ -122,9 +125,13 @@ const ForYouPage = () => {
                 )}
             />
 
-            {taste && (taste.topGenres.length > 0 || taste.topThemes.length > 0) ? (
+            {hasBase ? (laneRows.length ? (
+                <div className={styles['taste-bar']} aria-label="Jump to a row">
+                    {laneRows.map((r) => <button key={r.id} type="button" className={styles['taste-chip']} onClick={() => jumpTo(r.id)}>{r.title}</button>)}
+                </div>
+            ) : null) : taste && (taste.topGenres.length > 0 || taste.topThemes.length > 0) ? (
                 <div className={styles['taste-bar']} aria-label="Your taste profile">
-                    {taste.topGenres.slice(0, hasBase ? 9 : 5).map((g) => <span key={g} className={styles['taste-chip']}>{g}</span>)}
+                    {taste.topGenres.slice(0, 5).map((g) => <span key={g} className={styles['taste-chip']}>{g}</span>)}
                     {taste.topThemes.slice(0, 4).map((k) => <span key={k} className={styles['taste-chip']}>#{k}</span>)}
                     {taste.topLanguages.slice(0, 2).map((l) => <span key={l} className={styles['taste-chip']}>{l}</span>)}
                 </div>

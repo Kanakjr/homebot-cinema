@@ -10,6 +10,7 @@ const { fakeCtx } = require('../../../server/plugins/testing');
 const { register } = require('../server');
 const { normalizeBase } = require('../server/base');
 const { buildCuratedRows } = require('../server/curated');
+const { createIndexer } = require('../server/indexer');
 
 const NOW = Date.parse('2026-12-01T00:00:00Z');
 const G = { anime: ['Animation'], crime: ['Crime', 'Mystery'], comedy: ['Comedy'] };
@@ -93,6 +94,60 @@ test('top picks: one in five is trending, skips apply to it, favourites and the 
     assert.ok(!all.includes(favourite.name), 'a favourite has been seen');
     assert.deepEqual(built.rows.find((r) => r.id === 'watchlist').items.map((i) => i.id), [want.id]);
     assert.equal(all.length, new Set(all).size, 'no title twice on the page');
+});
+
+test('trending in Hindi shows what is popular now, however few votes; only Top Picks skips what is already known', () => {
+    const { input } = world();
+    const hi = (name, extra) => title(name, G.crime, { language: 'hi', votes: 9, rating: 6, year: 2026, ...extra });
+    const favourite = hi('Hindi Favourite');
+    const wanted = hi('Hindi Wanted', { type: 'movie' });
+    const fresh = hi('Hindi New');
+    const hidden = hi('Hindi Hidden');
+    const seen = hi('Hindi Seen Film', { type: 'movie' });
+    const romance = title('Hindi Romance', ['Comedy', 'Romance'], { language: 'hi', year: 2026 });
+    const all = [favourite, wanted, fresh, hidden, seen, romance];
+    const base = normalizeBase({
+        answers: { never: ['romance'] }, lanes: { minds: 1, hindi: 0.4 }, anchors: [favourite], wants: [wanted],
+    });
+    const run = (extra) => buildCuratedRows({
+        ...input, base, trendingIds: [], titlesById: new Map([...input.titlesById, ...all.map((t) => [t.id, t])]),
+        hot: all.map((t) => ({ id: t.id, on: 'Netflix' })),
+        feedbackMap: new Map([[hidden.id, { imdbId: hidden.id, signal: -1, updatedAt: NOW }]]),
+        history: [{ id: seen.id, type: 'movie', finished: true, progress: 1, lastWatched: NOW }], ...extra,
+    });
+    const built = run();
+    const row = built.rows.find((r) => r.id === 'lane:hindi');
+    assert.equal(row.title, 'Trending in Hindi');
+    assert.deepEqual(row.items.map((i) => i.name), ['Hindi Favourite', 'Hindi Wanted', 'Hindi New']);
+    assert.equal(row.items[0].reasons[0], 'Trending on Netflix');
+    assert.deepEqual(top(built).filter((i) => i.language === 'hi').map((i) => i.name), ['Hindi New']);
+    assert.ok(built.rows.filter((r) => r.id === 'lane:minds').every((r) => r.items.every((i) => i.language !== 'hi')));
+    assert.deepEqual(run({ typeFilter: 'movie' }).rows.find((r) => r.id === 'lane:hindi').items.map((i) => i.name), ['Hindi Wanted']);
+});
+
+test('the Hindi list takes turns between series and films, names the service and leaves daily soaps out', async () => {
+    const item = (id, type) => ({ id, type, tmdbId: Number(id.slice(2)), name: id, genreIds: [] });
+    const asked = [];
+    const tmdb = {
+        options: async () => ({ genres: { movie: [], series: [] } }),
+        discover: async (q) => {
+            asked.push(q);
+            const items = q.type === 'series' ? [item('tt1', 'series'), item('tt2', 'series')] : [item('tt3', 'movie')];
+            return { items: q.providers && q.providers.length === 1 && q.providers[0] !== 8 ? [] : items };
+        },
+        details: async (kind, tmdbId) => ({ episodes: tmdbId === 2 ? 900 : 12 }),
+        trending: async () => ({ items: [] }),
+    };
+    let primed = null;
+    const store = {
+        getBase: () => ({ base: normalizeBase({ lanes: { hindi: 0.4 } }), primed: {}, updatedAt: 1 }),
+        getTitles: () => new Map(), upsertBasicItems: () => null, upsertRichTitle: () => null,
+        getTrending: () => ({ ids: [], fetchedAt: 0 }), setTrending: () => null,
+        setPrimed: (id, stamp, value) => { primed = value; },
+    };
+    await createIndexer({ tmdb, store, now: () => NOW }).primeProfile(1);
+    assert.deepEqual(primed.hot, [{ id: 'tt1', on: 'Netflix' }, { id: 'tt3', on: 'Netflix' }]);
+    assert.deepEqual([asked[0].airedFrom, asked[0].airedTo, asked[1].dateFrom], ['2025-05-30', '2026-12-01', '2025-12-01']);
 });
 
 test('normalizeBase drops junk and keeps defaults', () => {

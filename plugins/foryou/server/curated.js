@@ -15,6 +15,7 @@ const MAX_BEHAVIOUR = 0.2; // the most behaviour can add to a title's score
 const TOP_PICKS = 20;
 const PER_ROW = 18;
 const MIN_ROW = 3;
+const HOT_ROW = 32; // series and movies together
 const LIVE_ACTION_LANES = ['epic', 'journeys', 'comedy'];
 const FORMAT_PATTERN = {
     episode: ['series', 'series', 'movie', 'series', 'movie'],
@@ -268,8 +269,28 @@ function topPicks(scored, trending, env) {
     return picked;
 }
 
+/**
+ * "Trending in Hindi", straight from the list of what is popular now. A favourite with new episodes or a title on the
+ * want list belongs here, and new titles have few votes, so none of the recommendation bars apply. Hidden and
+ * given-up titles, films already watched, and what the profile never wants still stay out.
+ */
+function hotPicks(hot, titlesById, env) {
+    const { base } = env;
+    if (!base.lanes.hindi || base.answers.hindi === 'none') return [];
+    const gone = new Set([...env.taste.dismissedIds, ...base.quit.map((t) => t.id)]);
+    const out = [];
+    for (const { id, on } of hot) {
+        const item = titlesById.get(id);
+        if (!item || (item.type === 'movie' && env.taste.watchedIds.has(id))) continue;
+        const scored = scoreTitle(item, { ...env, excluded: gone }, { trending: true });
+        if (!scored || (scored.romance && base.answers.never.includes('romance'))) continue;
+        out.push({ ...scored, lane: 'hindi', reasons: [on ? `Trending on ${on}` : 'Trending now', ...(scored.onServer ? ['On your server'] : [])] });
+    }
+    return out;
+}
+
 function buildCuratedRows(input) {
-    const { profileName = 'You', pool = [], trendingIds = [], titlesById = new Map(), scope = 'full', typeFilter = 'all', onlyOnServer = false } = input;
+    const { profileName = 'You', pool = [], hot = [], trendingIds = [], titlesById = new Map(), scope = 'full', typeFilter = 'all', onlyOnServer = false } = input;
     const env = prepare(input);
     const { base } = env;
     const wanted = (c) => (typeFilter === 'movie' || typeFilter === 'series' ? c.type === typeFilter : true) && (!onlyOnServer || c.onServer);
@@ -281,7 +302,10 @@ function buildCuratedRows(input) {
         .filter((c) => wanted(c) && c.votes >= (c.language === 'hi' ? 20 : 100) && !base.wants.some((w) => w.id === c.id));
     const wantIds = new Set(base.wants.map((w) => w.id));
     const own = scored.filter((c) => !wantIds.has(c.id));
-    const mine = own.filter((c) => (c.lane || c.person) && !trendingSet.has(c.id));
+    const inHindi = hotPicks(hot, titlesById, env).filter(wanted);
+    // Top Picks takes its Hindi from the same list, minus what the profile already knows
+    const newHindi = inHindi.filter((c) => !env.excluded.has(c.id) && !wantIds.has(c.id) && !trendingSet.has(c.id));
+    const mine = [...own.filter((c) => c.lane !== 'hindi' && (c.lane || c.person) && !trendingSet.has(c.id)), ...newHindi];
 
     const rows = [];
     const shown = new Set();
@@ -306,6 +330,10 @@ function buildCuratedRows(input) {
         // order follows the base profile, not behaviour, so rows never change places on their own
         const lanes = LANES.filter((l) => base.lanes[l.id]).sort((a, b) => base.lanes[b.id] - base.lanes[a.id]);
         for (const lane of lanes) {
+            if (lane.id === 'hindi') {
+                push('lane:hindi', 'lane', lane.title, 'Popular now on Netflix, Prime Video, JioHotstar and SonyLIV', inHindi.slice(0, HOT_ROW), 1);
+                continue;
+            }
             const inLane = fresh().filter((c) => c.lane === lane.id);
             const romantic = inLane.filter((c) => c.romance).slice(1);
             const items = diversify(inLane.filter((c) => !romantic.includes(c)), { limit: PER_ROW });

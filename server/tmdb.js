@@ -70,11 +70,16 @@ function buildQuery(kind, f, genreIds) {
     }
     if (f.lang) q.with_original_language = f.lang;
     if (f.kids && kind === 'movie') { q.certification_country = 'US'; q['certification.lte'] = 'PG'; }
+    if (f.airedFrom && kind === 'tv') q['air_date.gte'] = f.airedFrom; // had an episode since
+    if (f.airedTo && kind === 'tv') q['air_date.lte'] = f.airedTo;
+    if (f.withoutGenreIds && f.withoutGenreIds.length) q.without_genres = f.withoutGenreIds.join(',');
     if (f.minRuntime) q['with_runtime.gte'] = f.minRuntime;
     if (f.maxRuntime) q['with_runtime.lte'] = f.maxRuntime;
     const dateKey = kind === 'movie' ? 'primary_release_date' : 'first_air_date';
     if (f.yearFrom) q[`${dateKey}.gte`] = `${f.yearFrom}-01-01`;
     if (f.yearTo) q[`${dateKey}.lte`] = `${f.yearTo}-12-31`;
+    if (f.dateFrom) q[`${dateKey}.gte`] = f.dateFrom;
+    if (f.dateTo) q[`${dateKey}.lte`] = f.dateTo;
     return q;
 }
 

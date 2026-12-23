@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { openDb } = require('../db');
-const { createTmdb, kidSafe, normalizeRegion } = require('../tmdb');
+const { createTmdb, kidSafe, normalizeRegion, buildQuery } = require('../tmdb');
 
 const calls = [];
 const GENRES = [{ id: 99, name: 'Documentary' }];
@@ -190,4 +190,11 @@ test('discover can ask for any of several TMDB keywords', async () => {
     const seen = [];
     await tasteTmdb({}, seen).discover({ type: 'movie', keywords: [4379, 10854] });
     assert.equal(seen.find((s) => s.p === '/discover/movie').q.with_keywords, '4379|10854');
+});
+
+test('discover can ask for what aired or came out in a date window, without some genres', () => {
+    const tv = buildQuery('tv', { airedFrom: '2025-06-01', airedTo: '2026-12-01', withoutGenreIds: [10764, 99] }, []);
+    assert.deepEqual([tv['air_date.gte'], tv['air_date.lte'], tv.without_genres], ['2025-06-01', '2026-12-01', '10764,99']);
+    const movie = buildQuery('movie', { dateFrom: '2025-12-01', dateTo: '2026-12-01', airedFrom: '2025-06-01' }, []);
+    assert.deepEqual([movie['primary_release_date.gte'], movie['primary_release_date.lte'], movie['air_date.gte']], ['2025-12-01', '2026-12-01', undefined]);
 });

@@ -13,7 +13,7 @@ const ID_RE = /^tt\d{1,10}$/;
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const PRIME_TTL_MS = 24 * 3600 * 1000;
 const HISTORY_LIMIT = 500;
-const ENGINE_VERSION = 4; // part of the cache key: bump when ranking changes
+const ENGINE_VERSION = 5; // part of the cache key: bump when ranking changes
 
 function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer, seedDir, plays = () => [], now = () => Date.now(), log = { warn: () => null } }) {
     /**
@@ -52,7 +52,7 @@ function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer
         const genres = await indexer.ensurePool({ history, saved, liked, serverItems, isKid });
         const entry = baseFor(profile);
         // index what the profile names, in the background: the first run takes a while and the page asks again meanwhile
-        if (entry && (now() - entry.primedAt > PRIME_TTL_MS || entry.primed.failed > 0 && now() - entry.primedAt > 10 * 60 * 1000)) {
+        if (entry && (now() - entry.primedAt > PRIME_TTL_MS || entry.primedAt && entry.base.lanes.hindi && entry.base.answers.hindi !== 'none' && !entry.primed.hot || entry.primed.failed > 0 && now() - entry.primedAt > 10 * 60 * 1000)) {
             indexer.primeProfile(profile.id);
         }
         const onServerSet = getServerSet();
@@ -67,6 +67,7 @@ function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer
             ...onServerSet,
             ...(entry ? [...entry.base.anchors, ...entry.base.wants, ...entry.base.quit].map((t) => t.id) : []),
             ...(entry ? store.getTrending().ids : []),
+            ...((entry && entry.primed.hot) || []).map((h) => h.id),
         ].filter((id) => !titlesById.has(id));
         if (neededIds.length) {
             for (const [id, t] of store.getTitles(neededIds).entries()) {
@@ -126,7 +127,7 @@ function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer
             // a base profile with no lanes picked has nothing to anchor on: rank from behaviour as before
             const curated = !!ctx.entry && Object.keys(ctx.entry.base.lanes).length > 0;
             const built = (curated ? buildCuratedRows : buildRows)({
-                ...(curated ? { base: ctx.entry.base, peopleTitles: ctx.entry.primed.peopleTitles || {}, tagged: ctx.entry.primed.tagged || {}, trendingIds: store.getTrending().ids } : {}),
+                ...(curated ? { base: ctx.entry.base, peopleTitles: ctx.entry.primed.peopleTitles || {}, tagged: ctx.entry.primed.tagged || {}, hot: ctx.entry.primed.hot || [], trendingIds: store.getTrending().ids } : {}),
                 profileName: req.profile.name || 'You',
                 isKid: ctx.isKid,
                 history: ctx.history,

@@ -3,7 +3,7 @@
 // Pulls metadata and discovery candidates from ctx.services.tmdb + ctx.services.library and persists them into SQLite
 // (`foryou_titles`). All recommendation scoring and filtering stays local on top of this SQLite index.
 
-const { LANES } = require('./base');
+const { LANES, HOT } = require('./base');
 
 const DAY = 24 * 3600 * 1000;
 const ENRICH_TTL = 14 * DAY;
@@ -160,6 +160,40 @@ function createIndexer({ tmdb, library, store, now = () => Date.now(), log = { w
         store.setTrending(items.map((i) => i.id));
     }
 
+    /** What is popular in Hindi on the subscriptions right now, series and movies taking turns, best first. */
+    async function hotHindi(genres) {
+        const day = (ago) => new Date(now() - ago * DAY).toISOString().slice(0, 10);
+        const shared = { lang: HOT.lang, region: HOT.region, sort: 'popularity', minVotes: HOT.minVotes, minRating: HOT.minRating, withoutGenreIds: HOT.withoutGenreIds };
+        const queries = [
+            { ...shared, type: 'series', airedFrom: day(HOT.seriesDays), airedTo: day(0) },
+            { ...shared, type: 'movie', dateFrom: day(HOT.movieDays), dateTo: day(0) },
+        ];
+        const all = Object.keys(HOT.providers).map(Number);
+        const fetch = async (q) => {
+            const { items } = await tmdb.discover(q);
+            store.upsertBasicItems(items, genres.byKey);
+            return items;
+        };
+        const [shows, films] = await Promise.all(queries.map((q) => fetch({ ...q, providers: all })));
+        const soaps = new Set();
+        await runLimited(shows, 4, async (s) => {
+            const facts = await tmdb.details('tv', s.tmdbId, HOT.region);
+            if (facts.episodes > HOT.maxEpisodes) soaps.add(s.id);
+        });
+        const series = shows.map((i) => i.id).filter((id) => !soaps.has(id));
+        const movies = films.map((i) => i.id);
+        // which service each one is on: only for the label, so a failure here costs nothing else
+        const on = new Map();
+        await runLimited(Object.entries(HOT.providers).flatMap(([pid, name]) => queries.map((q) => ({ q, pid, name }))), 3, async ({ q, pid, name }) => {
+            for (const { id } of await fetch({ ...q, providers: [Number(pid)] })) if (!on.has(id)) on.set(id, name);
+        });
+        const out = [];
+        for (let i = 0; i < Math.max(series.length, movies.length); i++) {
+            for (const id of [series[i], movies[i]]) if (id) out.push({ id, on: on.get(id) || null });
+        }
+        return out;
+    }
+
     async function prime(base) {
         const genres = await getGenreLookup();
         let failed = 0;
@@ -196,8 +230,11 @@ function createIndexer({ tmdb, library, store, now = () => Date.now(), log = { w
             peopleTitles[p.name] = items.map((i) => i.id);
         }));
 
+        let hot = null; // null: not fetched, so an earlier list stays
+        if (base.lanes.hindi && base.answers.hindi !== 'none') await attempt(async () => { hot = await hotHindi(genres); });
+
         await attempt(() => refreshTrending(genres));
-        return { peopleTitles, tagged, partial: [...partial], failed };
+        return { hot, peopleTitles, tagged, partial: [...partial], failed };
     }
 
     /** Index what a base profile needs. Safe to call often: one run per profile at a time, fresh data is not fetched again. */
@@ -211,6 +248,7 @@ function createIndexer({ tmdb, library, store, now = () => Date.now(), log = { w
                 const before = entry.primed.tagged || {};
                 for (const lane of partial) primed.tagged[lane] = [...new Set([...(before[lane] || []), ...(primed.tagged[lane] || [])])];
                 primed.peopleTitles = { ...entry.primed.peopleTitles, ...primed.peopleTitles };
+                primed.hot = primed.hot || entry.primed.hot || [];
                 store.setPrimed(profileId, entry.updatedAt, primed);
             })
             .catch((e) => log.warn(`taste profile indexing failed: ${e.message}`))
