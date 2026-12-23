@@ -262,7 +262,8 @@ function createTools({ tmdb, library, downloads, sentinel, quality, probeMany, r
                 if (e.season === null || h.lastWatched - e.at > SAME_PLAY) Object.assign(e, { season: h.season, episode: h.episode });
                 e.at = h.lastWatched;
             }
-            if (h.season === e.season && h.episode === e.episode) e.finished = h.finished;
+            // the app counts finishes across a whole series, so only a movie can be called finished
+            if (h.type === 'movie') e.finished = h.finished;
         }
 
         const query = short(a.query, 60).toLowerCase();

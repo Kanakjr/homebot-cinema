@@ -376,7 +376,7 @@ test('watch history: real plays only, this profile only, and nothing about files
         film('tt300', 'Only Saved', 0, { timeOffset: 0, overallTimeWatched: 0 }),
         film('tt400', 'Seen On A Phone', 20, { overallTimeWatched: 5400000, flaggedWatched: 1 }, { removed: true, temp: true }),
         // the library already points at the following episode, half an hour into the same sitting
-        { _id: 'tt200', type: 'series', name: 'A Show', _mtime: ago(1), state: { lastWatched: new Date(NOW - DAY + 1800000).toISOString(), video_id: 'tt200:1:3', overallTimeWatched: 2000000 } },
+        { _id: 'tt200', type: 'series', name: 'A Show', _mtime: ago(1), state: { lastWatched: new Date(NOW - DAY + 1800000).toISOString(), video_id: 'tt200:1:3', overallTimeWatched: 2000000, timesWatched: 6 } },
     ]);
     sync(s, [film('tt900', 'Someone Else\'s', 0, { overallTimeWatched: 5400000 })], 2);
     s.plays.push(
@@ -392,6 +392,7 @@ test('watch history: real plays only, this profile only, and nothing about files
     assert.equal(res.titles[0].episode, 2);
     assert.equal(res.titles[0].minutes_watched, 40);
     assert.equal(res.titles[1].finished, true);
+    assert.ok(!('finished' in res.titles[0]), 'earlier episodes finished says nothing about this one');
     assert.ok(s.asked.length && s.asked.every((id) => id === 1), 'the play log is only asked for the linked profile');
     assert.doesNotMatch(JSON.stringify(res), /Secret|macOS|member@|Someone/);
 
