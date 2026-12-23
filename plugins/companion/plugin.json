@@ -1,0 +1,14 @@
+{
+    "id": "companion",
+    "name": "HomeBot Companion",
+    "description": "Room lights that follow playback, with a Home panel in the player (auto-dim switch and scenes). Talks to the HomeBot Companion service, which also sends now-playing to its desk board.",
+    "version": "0.2.0",
+    "defaultEnabled": false,
+    "requires": ["remote"],
+    "env": [
+        { "name": "COMPANION_TOKEN", "required": true, "description": "The companion's cinema token (COMPANION_CINEMA_TOKEN in its .env)" },
+        { "name": "COMPANION_HOST", "required": false, "description": "Companion host (default host.docker.internal)" },
+        { "name": "COMPANION_PORT", "required": false, "description": "Companion port (default 8345)" }
+    ],
+    "server": "server/index.js"
+}

@@ -39,7 +39,7 @@ Read this file instead of exploring; open only the files named here.
 | `server/events.js`, `snapshots.js` | SSE hints (`/api/events`); daily DB snapshot (keeps 7) |
 | `server/proxy_rewrite.js`, `streamlinks.js` | Host rewriting for proxied URLs, HEVC→H.264 for HLS; signed stream links (`.../video.mp4/?exp&sig`, trailing slash on purpose) |
 | `server/stream_monitor.js` | Logs playback starts, slow reads and probe verdicts (`[stream]`, `[probe]`); closes streaming-server torrents with no viewer for `STREAM_IDLE_MINUTES` (default 20) |
-| `plugins/` | `ai`, `find`, `themes`, `skip`, `nowplaying`, `collections`, `similar`, `metalfx`, `controllers`, `remote`, `mdblist`, `telegram`, `gdrive`, `livesubs`, `getapp`, `vault` (Locked folder), `mcp` (AI assistants) |
+| `plugins/` | `ai`, `find`, `themes`, `skip`, `nowplaying`, `collections`, `similar`, `metalfx`, `controllers`, `remote`, `mdblist`, `telegram`, `gdrive`, `livesubs`, `getapp`, `vault` (Locked folder), `mcp` (AI assistants), `companion` (room lights, player Home panel) |
 | `src/plugins/` | UI plugin host: registry, `slot()`, `<PluginSlot>` |
 | `src/worker/` | Core worker entry with the Stremio API fetch guard |
 | `src/common/` | `ssoManager.js` (per-profile storage; complete `DEFAULT_SETTINGS` or the core crashes), `profileManager.js`, `profileGate.js`, `serverApi.js`, `theme.js`, `useServerEvents.js`, `newOnServer.js`, `dialogs.js` (in-app confirm/prompt), `privatePlayback.js` |

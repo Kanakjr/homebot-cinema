@@ -14,6 +14,7 @@ a plugin off removes its routes, its UI and its background work. Core never impo
 | `similar` | "More like this" row (recommended titles, posters and ratings) under the description of movie and series pages | on | `TMDB_API_KEY` |
 | `mcp` | **AI assistants**: the server as MCP tools for Claude, Gemini and others (search, recommend, save, download, follow), behind Cloudflare Access; see `plugins/mcp/README.md` | off | `TMDB_API_KEY`, `CF_ACCESS_AUD_PATHS` (environment) |
 | `foryou` | Local Netflix-style personalized recommendations: single **Top Picks for You** row on Home, a **For You** sidebar tab below Discover (`#/foryou`) with 20–30 dynamic rows, Kids mode, "Why?" reasons and 👍/👎 feedback | on | `TMDB_API_KEY` |
+| `companion` | Room lights that follow playback through the HomeBot Companion service, with a **Home panel** in the player (auto-dim switch, scenes; admin only) | off | `COMPANION_TOKEN` (a running companion), plugin `remote` |
 | `metalfx` | Apple MetalFX AI 4K Upscaler in the player overlay and Settings (macOS native desktop app) | on | macOS Apple Silicon |
 | `touch` | Touch-first sizing, safe areas, long-press menus, Smart filters tap-to-peek, and player gestures (`:root[data-touch='true']`) | on | iPadOS app or `(pointer: coarse)` |
 | `controllers` | Settings > Controllers for game controllers in the macOS desktop app: layout presets, remapping per button, live tester, connect and battery notices | on | the desktop app (the controller reading is in `desktop/`) |

@@ -1,0 +1,149 @@
+// Copyright (C) 2017-2026 HomeBot Cinema
+// Plugin "companion": the player's Home panel.
+
+.home-control {
+    flex: none;
+
+    .button {
+        width: 4rem;
+        height: 4rem;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        border-radius: 0.75rem;
+
+        &:hover, &.active {
+            background-color: var(--overlay-color);
+        }
+
+        .icon {
+            width: 2.2rem;
+            height: 2.2rem;
+            color: var(--primary-foreground-color);
+        }
+    }
+
+    .scrim {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 1;
+    }
+
+    // fixed: on narrow screens the control bar's button menu scrolls and would clip an absolute panel
+    .panel {
+        position: fixed;
+        right: 1.5rem;
+        bottom: 9rem;
+        z-index: 2;
+        width: 22rem;
+        max-width: calc(100vw - 3rem);
+        max-height: calc(100vh - 11rem);
+        overflow-y: auto;
+        padding: 1rem;
+        border-radius: var(--border-radius);
+        background-color: var(--modal-background-color);
+        box-shadow: 0 1.35rem 2.7rem rgba(0, 0, 0, 0.4);
+        color: var(--primary-foreground-color);
+
+        .auto-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            padding: 0.75rem;
+            border-radius: 0.75rem;
+
+            &:hover {
+                background-color: var(--overlay-color);
+            }
+
+            .auto-label {
+                font-size: 1.1rem;
+                font-weight: 600;
+            }
+
+            .switch {
+                flex: none;
+                position: relative;
+                width: 3rem;
+                height: 1.6rem;
+                border-radius: 1rem;
+                background-color: rgba(255, 255, 255, 0.2);
+
+                &::after {
+                    content: '';
+                    position: absolute;
+                    top: 0.2rem;
+                    left: 0.2rem;
+                    width: 1.2rem;
+                    height: 1.2rem;
+                    border-radius: 50%;
+                    background-color: #fff;
+                    transition: transform 150ms ease;
+                }
+
+                &.on {
+                    background-color: var(--primary-accent-color);
+
+                    &::after {
+                        transform: translateX(1.4rem);
+                    }
+                }
+            }
+        }
+
+        .status {
+            padding: 0 0.75rem 0.75rem;
+            font-size: 0.9rem;
+            opacity: 0.65;
+        }
+
+        .scenes {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.5rem;
+
+            .scene {
+                display: flex;
+                align-items: center;
+                gap: 0.6rem;
+                padding: 0.75rem;
+                border-radius: 0.75rem;
+                border: 1px solid rgba(255, 255, 255, 0.12);
+
+                &:hover {
+                    background-color: var(--overlay-color);
+                }
+
+                &.selected {
+                    border-color: var(--primary-accent-color);
+                    background-color: var(--overlay-color);
+                }
+
+                .swatch {
+                    flex: none;
+                    width: 0.9rem;
+                    height: 0.9rem;
+                    border-radius: 50%;
+                    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.3);
+                }
+            }
+        }
+
+        .error {
+            padding: 0.75rem 0.75rem 0;
+            color: #ff8a80;
+            font-size: 0.9rem;
+        }
+    }
+}
+
+// the player fades its controls (mouse gone from the window): nothing of the panel may stay clickable unseen
+[class*='overlayHidden'] .home-control {
+    .scrim, .panel {
+        display: none;
+    }
+}
