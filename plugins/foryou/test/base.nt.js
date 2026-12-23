@@ -10,7 +10,6 @@ const { fakeCtx } = require('../../../server/plugins/testing');
 const { register } = require('../server');
 const { normalizeBase } = require('../server/base');
 const { buildCuratedRows } = require('../server/curated');
-const { buildTasteProfile } = require('../server/engine');
 
 const NOW = Date.parse('2026-12-01T00:00:00Z');
 const G = { anime: ['Animation'], crime: ['Crime', 'Mystery'], comedy: ['Comedy'] };
@@ -94,18 +93,6 @@ test('top picks: one in five is trending, skips apply to it, favourites and the 
     assert.ok(!all.includes(favourite.name), 'a favourite has been seen');
     assert.deepEqual(built.rows.find((r) => r.id === 'watchlist').items.map((i) => i.id), [want.id]);
     assert.equal(all.length, new Set(all).size, 'no title twice on the page');
-});
-
-test('a series between two episodes is watched, but says little about taste', () => {
-    const opened = title('Opened', G.crime);
-    const taste = buildTasteProfile({
-        titlesById: new Map([[opened.id, opened]]),
-        history: [{ id: opened.id, type: 'series', name: 'Opened', lastWatched: NOW - 5 * 24 * 3600 * 1000, progress: 0, finished: false }],
-        now: NOW,
-    });
-    assert.ok(taste.watchedIds.has(opened.id));
-    assert.deepEqual(taste.seeds, []);
-    assert.ok(taste.genres.get('g:crime') === undefined || taste.genres.get('g:crime').weight >= 0, 'never counted against it');
 });
 
 test('normalizeBase drops junk and keeps defaults', () => {

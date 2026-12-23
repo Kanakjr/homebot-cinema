@@ -137,7 +137,7 @@ function buildTasteProfile({ history = [], saved = [], feedbackMap = new Map(), 
         // a show with finished episodes is liked, however far into the next one the viewer is
         const done = h.finished || h.everFinished;
         if (done) engagement = 1.4;
-        else if (h.progress !== null && h.progress < 0.12) engagement = 0.2; // opened, or a series between episodes: says little
+        else if (h.progress !== null && h.progress < 0.12 && ageDays > 2) engagement = -0.35;
         const w = recency * engagement;
         applyTitle(h.id, w, { seedName: h.name, isSeed: done || engagement >= 1.0, typeHint: h.type });
     }
