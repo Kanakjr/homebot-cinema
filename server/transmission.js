@@ -92,7 +92,7 @@ class TransmissionClient {
             args['download-dir'] = downloadDir;
         }
         const res = await this.call('torrent-add', args);
-        return res['torrent-added'] || res['torrent-duplicate'];
+        return res['torrent-added'] || (res['torrent-duplicate'] && { ...res['torrent-duplicate'], duplicate: true });
     }
 
     async removeTorrent(ids, deleteLocalData = false) {

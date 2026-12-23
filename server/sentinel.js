@@ -131,7 +131,7 @@ class SentinelDaemon {
     // (downloads.json keeps "completed" records for files that were deleted later, so the record alone proves nothing.)
     isActive(mediaId) {
         for (const rec of Object.values(this.downloadsManager.downloads || {})) {
-            if (rec.mediaId !== mediaId) continue;
+            if (rec.mediaId !== mediaId || rec.status === 'missing') continue;
             if (rec.status === 'completed') return !!rec.filePath && fs.existsSync(rec.filePath);
             return true;
         }

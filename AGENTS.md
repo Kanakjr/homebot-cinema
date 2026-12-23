@@ -50,6 +50,8 @@ Read this file instead of exploring; open only the files named here.
 | `android/` | Android companion app (Kotlin, Jetpack Compose, Media3/ExoPlayer, Material 3); `scripts/build-android.sh`, docs in `android/README.md` |
 
 ## Behaviours worth knowing
+- A download record only points at a file of its own torrent (matched by hash, never by Transmission's reusable numeric id).
+  A finished download whose files were deleted is `missing`: not active, not completed, and it blocks no new download.
 - Profiles are household-wide; admin is a login (`ADMIN_EMAILS`), not a profile. Streaming-server settings (cache, transcoding)
   are household-wide too: `POST /settings` is admin-only, and Settings › Streaming is read-only for everyone else.
 - Streams always sort best-first by the quality profile; dead swarms are demoted; grab returns 422 `no_live_swarm` unless `force`.

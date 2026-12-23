@@ -4,6 +4,36 @@ const path = require('path');
 const { isInsideRoots } = require('./media_paths');
 const TransmissionClient = require('./transmission');
 
+const VIDEO_EXTENSIONS = ['.mp4', '.mkv', '.webm', '.avi', '.mov', '.m4v'];
+const REMUX_HEADROOM = 5 * 1024 ** 3; // left free on the drive after a conversion
+
+const isVideo = (name) => VIDEO_EXTENSIONS.includes(path.extname(name).toLowerCase());
+
+// the faststart copy made beside an MKV/AVI
+const mp4Beside = (file) => (/\.(mkv|avi)$/i.test(file) ? file.replace(/\.(mkv|avi)$/i, '.mp4') : null);
+
+// every path that belongs to a torrent: its files, and the MP4 copies made from them
+function ownPaths(torrent) {
+    const own = new Set();
+    for (const f of torrent.files || []) {
+        const file = path.join(torrent.downloadDir, f.name);
+        own.add(file);
+        if (mp4Beside(file)) own.add(mp4Beside(file));
+    }
+    return own;
+}
+
+// is any of its video (failing that, any file at all) still on disk, finished or partial?
+function hasData(torrent) {
+    const files = torrent.files || [];
+    if (!files.length) return true; // no file list: nothing to judge by
+    const videos = files.filter((f) => isVideo(f.name));
+    return (videos.length ? videos : files).some((f) => {
+        const file = path.join(torrent.downloadDir, f.name);
+        return fs.existsSync(file) || fs.existsSync(`${file}.part`) || (!!mp4Beside(file) && fs.existsSync(mp4Beside(file)));
+    });
+}
+
 class DownloadsManager {
     constructor(dataPath = path.resolve(__dirname, '../data')) {
         this.dataPath = dataPath;
@@ -64,20 +94,21 @@ class DownloadsManager {
         }
     }
 
-    // Find main video file in a torrent or directory
+    // A torrent's main video (`files` = its file list) or, for local discovery (`files` = null), the biggest video in a folder.
     findMainVideoFile(baseDir, files) {
-        const videoExtensions = ['.mp4', '.mkv', '.webm', '.avi', '.mov', '.m4v'];
-        
-        if (Array.isArray(files) && files.length > 0) {
-            // Sort by file length descending to find the actual movie/episode
+        const videoExtensions = VIDEO_EXTENSIONS;
+
+        if (Array.isArray(files)) {
+            // Only its own files. Never fall back to the folder: it is shared with other downloads (all of /Movies for a
+            // movie), and before a magnet has its file list that would be somebody else's video.
             const sorted = [...files].sort((a, b) => (b.length || 0) - (a.length || 0));
             for (const file of sorted) {
-                const ext = path.extname(file.name).toLowerCase();
-                if (videoExtensions.includes(ext)) {
-                    const fullPath = path.join(baseDir, file.name);
-                    if (fs.existsSync(fullPath)) return fullPath;
-                }
+                if (!isVideo(file.name)) continue;
+                const fullPath = path.join(baseDir, file.name);
+                if (fs.existsSync(fullPath)) return fullPath;
+                if (mp4Beside(fullPath) && fs.existsSync(mp4Beside(fullPath))) return mp4Beside(fullPath);
             }
+            return null;
         }
 
         // If baseDir itself is a file
@@ -125,10 +156,16 @@ class DownloadsManager {
             } catch (_) {}
         }
 
-        const tResult = await this.transmission.addTorrent({
-            filename: magnet,
-            downloadDir
-        });
+        const add = () => this.transmission.addTorrent({ filename: magnet, downloadDir });
+        let tResult = await add();
+        if (tResult.duplicate) {
+            // Transmission keeps a finished torrent whose files were deleted, and would download nothing
+            const old = (await this.transmission.getTorrents().catch(() => [])).find((t) => t.hashString === tResult.hashString);
+            if (old && old.percentDone >= 1 && !hasData(old)) {
+                await this.transmission.removeTorrent(old.hashString, false);
+                tResult = await add();
+            }
+        }
 
         const torrentId = tResult.id;
         const hashString = tResult.hashString;
@@ -168,10 +205,12 @@ class DownloadsManager {
     // List all downloads and synchronize with Transmission
     async listDownloads() {
         let activeTorrents = [];
+        let reachable = true;
         try {
             activeTorrents = await this.transmission.getTorrents();
         } catch (e) {
             console.warn('[DownloadsManager] Transmission RPC unavailable:', e.message);
+            reachable = false;
         }
 
         const torrentsMap = new Map();
@@ -183,10 +222,12 @@ class DownloadsManager {
         let hasChanges = false;
         const activeList = [];
         const completedList = [];
+        const missingList = [];
 
         for (const id of Object.keys(this.downloads)) {
             const item = this.downloads[id];
-            const live = torrentsMap.get(item.torrentId) || (item.hashString ? torrentsMap.get(item.hashString) : null);
+            // by hash: Transmission hands out its numeric ids afresh after a restart, so an old id can name another torrent
+            const live = torrentsMap.get(item.hashString || item.torrentId);
 
             if (live) {
                 item.progress = live.percentDone != null ? Number(live.percentDone) : item.progress;
@@ -206,9 +247,20 @@ class DownloadsManager {
                     item.status = 'downloading';
                 }
 
-        // Check for file path
+                // drop a stored path that is not one of this torrent's files (it may be another download's video)
+                if (item.filePath && Array.isArray(live.files) && !ownPaths(live).has(item.filePath)) {
+                    item.filePath = null;
+                    item.repaired = true; // repairing an old record must not start a conversion by itself
+                    hasChanges = true;
+                }
+                if (item.hashString && live.downloadDir && item.downloadDir !== live.downloadDir) {
+                    item.downloadDir = live.downloadDir;
+                    hasChanges = true;
+                }
+
+                // Check for file path
                 if (!item.filePath || !fs.existsSync(item.filePath)) {
-                    const resolved = this.findMainVideoFile(live.downloadDir, live.files);
+                    const resolved = this.findMainVideoFile(live.downloadDir, live.files || []);
                     if (resolved) {
                         item.filePath = resolved;
                         hasChanges = true;
@@ -223,13 +275,19 @@ class DownloadsManager {
                         if (fs.existsSync(mp4Path)) {
                             item.filePath = mp4Path;
                             hasChanges = true;
-                        } else {
+                        } else if (!item.repaired) {
                             this.remuxToFaststartMp4(item.filePath);
                         }
                     }
                 }
-            } else {
-                // If not in Transmission anymore, verify file exists on disk
+                // Transmission still says 100% after the files are deleted
+                if (live.percentDone >= 1 && !hasData(live)) item.status = 'missing';
+            } else if (reachable) {
+                // not in Transmission anymore: the file must be in the folder this download was saved to
+                if (item.filePath && item.downloadDir && !item.filePath.startsWith(path.join(item.downloadDir, path.sep))) {
+                    item.filePath = null;
+                    hasChanges = true;
+                }
                 if (item.filePath && fs.existsSync(item.filePath)) {
                     item.status = 'completed';
                     item.progress = 1;
@@ -238,7 +296,9 @@ class DownloadsManager {
                 }
             }
 
-            if (item.status === 'completed') {
+            if (item.status === 'missing') {
+                missingList.push(item);
+            } else if (item.status === 'completed') {
                 completedList.push(item);
             } else {
                 activeList.push(item);
@@ -258,6 +318,7 @@ class DownloadsManager {
         return {
             active: activeList,
             completed: completedList,
+            missing: missingList, // the files are gone: neither running nor on the server
             localDiscovered,
             disk
         };
@@ -391,7 +452,7 @@ class DownloadsManager {
         await this.listDownloads();
 
         for (const item of Object.values(this.downloads)) {
-            if (item.mediaId === mediaId || item.imdbId === mediaId) {
+            if ((item.mediaId === mediaId || item.imdbId === mediaId) && item.status !== 'missing') {
                 return {
                     downloaded: item.status === 'completed',
                     status: item.status,
@@ -413,25 +474,33 @@ class DownloadsManager {
         const item = this.downloads[id];
         if (!item) throw new Error(`Download ${id} not found`);
 
+        const torrent = item.hashString || item.torrentId;
         if (action === 'pause') {
-            await this.transmission.stopTorrents(item.torrentId);
+            await this.transmission.stopTorrents(torrent);
             item.status = 'paused';
             this.saveDownloads();
         } else if (action === 'resume') {
-            await this.transmission.startTorrents(item.torrentId);
+            await this.transmission.startTorrents(torrent);
             item.status = 'downloading';
             this.saveDownloads();
         } else if (action === 'delete') {
+            // settle which file is this download's own while Transmission can still list its files
+            let owned = null;
+            if (deleteLocalData) {
+                const live = (await this.transmission.getTorrents().catch(() => [])).find((t) => (item.hashString ? t.hashString === item.hashString : t.id === item.torrentId));
+                if (live && item.filePath && ownPaths(live).has(item.filePath)) owned = item.filePath;
+                else if (item.filePath) console.warn(`[DownloadsManager] kept a file that could not be matched to "${item.title}"`);
+            }
             if (item.torrentId) {
                 try {
-                    await this.transmission.removeTorrent(item.torrentId, deleteLocalData);
+                    await this.transmission.removeTorrent(torrent, deleteLocalData);
                 } catch (e) {
                     console.warn('[DownloadsManager] Remove from transmission failed:', e.message);
                 }
             }
-            if (deleteLocalData && item.filePath && isInsideRoots(item.filePath)) {
+            if (owned && isInsideRoots(owned) && fs.existsSync(owned)) {
                 try {
-                    fs.unlinkSync(item.filePath);
+                    fs.unlinkSync(owned);
                 } catch (e) {
                     console.warn('[DownloadsManager] File deletion failed:', e.message);
                 }
@@ -444,6 +513,15 @@ class DownloadsManager {
     }
 
     // Remux MKV to faststart MP4 in background for instant web range streaming
+    freeBytes(dir) {
+        try {
+            const s = fs.statfsSync(dir);
+            return s.bavail * s.bsize;
+        } catch (_) {
+            return Infinity; // cannot tell: do not block
+        }
+    }
+
     remuxToFaststartMp4(filePath) {
         if (!filePath || !fs.existsSync(filePath)) return;
         const ext = path.extname(filePath).toLowerCase();
@@ -452,6 +530,7 @@ class DownloadsManager {
         if (fs.existsSync(mp4Path)) return;
         if (!this.remuxingJobs) this.remuxingJobs = new Set();
         if (this.remuxingJobs.has(filePath)) return;
+        if (this.freeBytes(path.dirname(filePath)) < fs.statSync(filePath).size + REMUX_HEADROOM) return;
 
         this.remuxingJobs.add(filePath);
         console.log(`[DownloadsManager] Background remuxing to faststart MP4: ${path.basename(filePath)}`);
