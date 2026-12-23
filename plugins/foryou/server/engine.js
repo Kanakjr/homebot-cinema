@@ -133,10 +133,12 @@ function buildTasteProfile({ history = [], saved = [], feedbackMap = new Map(), 
         const ageDays = Math.max(0, (now - (h.lastWatched || now)) / DAY);
         const recency = Math.max(0.15, Math.exp(-ageDays / HALF_LIFE_DAYS));
         let engagement = 1.0;
-        if (h.finished) engagement = 1.4;
+        // a show with finished episodes is liked, however far into the next one the viewer is
+        const done = h.finished || h.everFinished;
+        if (done) engagement = 1.4;
         else if (h.progress !== null && h.progress < 0.12 && ageDays > 2) engagement = -0.35;
         const w = recency * engagement;
-        applyTitle(h.id, w, { seedName: h.name, isSeed: h.finished || engagement >= 1.0, typeHint: h.type });
+        applyTitle(h.id, w, { seedName: h.name, isSeed: done || engagement >= 1.0, typeHint: h.type });
     }
 
     // 3. Saved library (watchlist intent — does not exclude from recommendations unless watched)

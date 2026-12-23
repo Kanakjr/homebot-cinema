@@ -2,6 +2,7 @@
 // Plugin "ai": the AI copilot. Wires the Gemini client + brief + tools + agent + staged actions + routes.
 // Without GEMINI_API_KEY the plugin still loads: the chat answers "not set up" and only admins see the button (to set it up).
 
+const { profilePlays } = require('../../../server/sdk');
 const { createGemini } = require('./gemini');
 const { createStaging } = require('./staging');
 const { createBrief } = require('./brief');
@@ -10,10 +11,10 @@ const { createAgent } = require('./agent');
 const { registerAiRoutes } = require('./routes');
 
 function registerAi(app, deps) {
-    const { requireProfile, db, tmdb, library, downloadsManager, sentinel, qualityStore, probeMany, region } = deps;
+    const { requireProfile, db, tmdb, library, downloadsManager, sentinel, qualityStore, probeMany, region, plays } = deps;
     const gemini = deps.gemini || createGemini({ apiKey: deps.apiKey, model: deps.model });
     const staging = createStaging();
-    const brief = createBrief({ raw: db.raw, library, downloadsManager, sentinel, qualityStore, staging, region });
+    const brief = createBrief({ raw: db.raw, library, downloadsManager, sentinel, qualityStore, staging, region, plays });
     const tools = createTools({
         tmdb, library, downloadsManager, sentinel, qualityStore, staging, probeMany, region,
         fetchStreams: (type, videoId) => sentinel.fetchStreams(type, videoId),
@@ -32,6 +33,8 @@ function register(ctx) {
         db: { raw: ctx.db.raw, audit: ctx.db.audit },
         tmdb: s.tmdb, library: s.library, downloadsManager: s.downloads, sentinel: s.sentinel, qualityStore: s.quality, probeMany: s.probeMany,
         region: s.region,
+        // the play log is optional, and looked up when read: its plugin loads after this one
+        plays: (profileId) => profilePlays(ctx.plugins.get('nowplaying'), profileId),
         apiKey: ctx.config.get('GEMINI_API_KEY'), model: ctx.config.get('GEMINI_MODEL'),
     });
 }

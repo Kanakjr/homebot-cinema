@@ -7,7 +7,7 @@ const grab = require('./grabber/grab');
 const sentinelState = require('./sentinel_state');
 const { cleanStream } = require('./grabber/routes');
 const { kidSafe, MAX_PAGE } = require('./tmdb');
-const { parseHistory, profileHistory } = require('./watch_history');
+const { parseHistory, profileHistory, mergePlays, profilePlays } = require('./watch_history');
 const { savedItems, saveItem } = require('./profile_library');
 const { isInsideRoots, mediaRoots } = require('./media_paths');
 
@@ -26,6 +26,8 @@ module.exports = {
     /** per-profile watch history from the synced stremio-core buckets */
     parseHistory,
     profileHistory,
+    mergePlays,
+    profilePlays,
     /** the titles a profile has saved, from the same buckets (stremio-core library items) */
     savedItems,
     /** save a title to a profile's library ('added' | 'already_saved') */

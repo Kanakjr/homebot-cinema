@@ -2,6 +2,7 @@
 // Plugin "mcp": the server as tools for AI assistants (MCP over Streamable HTTP at POST /api/mcp).
 // Sign-in is Cloudflare Access's (Managed OAuth); core only accepts that app's tokens on this one path.
 
+const { profilePlays } = require('../../../server/sdk');
 const { createProtocol } = require('./protocol');
 const { createTools, DEFINITIONS, INSTRUCTIONS } = require('./tools');
 const { MIGRATIONS, createLinks } = require('./links');
@@ -23,7 +24,7 @@ function register(ctx, { now = () => Date.now() } = {}) {
         fetchStreams: (type, videoId) => sentinel.fetchStreams(type, videoId),
         upnext: ctx.services.upnext,
         // optional, and looked up when called: it may load after this plugin
-        plays: () => (ctx.plugins.get('nowplaying') || {}).history,
+        plays: (profileId) => profilePlays(ctx.plugins.get('nowplaying'), profileId),
         fetchMeta: async (type, imdbId) => ((await sentinel.fetchJson(`https://v3-cinemeta.strem.io/meta/${type}/${imdbId}.json`)) || {}).meta,
     });
 

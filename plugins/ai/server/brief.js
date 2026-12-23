@@ -16,11 +16,13 @@ const ago = (ts, now) => {
 };
 const epTag = (h) => (h.season !== null ? ` S${String(h.season).padStart(2, '0')}E${String(h.episode).padStart(2, '0')}` : '');
 const describe = (h, now) => {
-    const state = h.finished ? 'finished' : (h.progress !== null && h.progress > 0.02 ? `${Math.round(h.progress * 100)}% through` : 'just started');
+    // a show with episodes behind it can point at one nobody has started
+    const state = h.finished ? 'finished' : (h.progress !== null && h.progress > 0.02 ? `${Math.round(h.progress * 100)}% through`
+        : (h.type === 'series' && h.everFinished ? 'not started yet' : 'just started'));
     return `${h.name}${epTag(h)} (${h.type}), ${ago(h.lastWatched, now)}, ${state}`;
 };
 
-function createBrief({ raw, library, downloadsManager, sentinel, qualityStore, staging, region = 'IN', now = () => Date.now(), ttlMs = 20000 }) {
+function createBrief({ raw, library, downloadsManager, sentinel, qualityStore, staging, plays = () => [], region = 'IN', now = () => Date.now(), ttlMs = 20000 }) {
     const getBlob = raw.prepare('SELECT json FROM profile_blobs WHERE profile_id = ? AND key = ?');
     const cache = new Map(); // profileId -> { ts, text, catalog }
 
@@ -30,7 +32,8 @@ function createBrief({ raw, library, downloadsManager, sentinel, qualityStore, s
         try { return JSON.parse(row.json); } catch (_) { return null; }
     };
     // playedOnly: saving a title stamps lastWatched too; what was watched without saving it counts
-    const history = (profileId, limit) => parseHistory([readBucket(profileId, 'library'), readBucket(profileId, 'library_recent')], limit, { playedOnly: true });
+    const history = (profileId, limit) => parseHistory([readBucket(profileId, 'library'), readBucket(profileId, 'library_recent')], limit,
+        { playedOnly: true, plays: plays(profileId) });
     const savedTitles = (profileId) => savedItems(raw, profileId).filter((i) => ID_RE.test(String(i._id)));
 
     /** Returns { text, catalog }: the brief text, and the titles it mentions (id -> card data) so they can be shown as cards. */
@@ -55,7 +58,8 @@ function createBrief({ raw, library, downloadsManager, sentinel, qualityStore, s
                 if (def) lines.push(`Default profile: ${def.name}.`);
             } catch (_) { /* optional */ }
 
-            const hist = history(profile.id, 40);
+            const all = history(profile.id, Infinity);
+            const hist = all.slice(0, 40);
             for (const h of hist) catalog.set(h.id, { id: h.id, type: h.type, title: h.name, poster: h.poster });
             const recent = hist.slice(0, 10);
             lines.push(recent.length ? 'RECENTLY WATCHED (newest first):\n' + recent.map((h) => `- ${describe(h, t)} [${h.id}]`).join('\n') : 'RECENTLY WATCHED: nothing yet.');
@@ -64,7 +68,7 @@ function createBrief({ raw, library, downloadsManager, sentinel, qualityStore, s
             const saved = savedTitles(profile.id);
             lines.push(`Saved library: ${saved.length} titles.`);
             // no tool lists the saved titles, so the ones not in the history above are named here
-            const played = new Set(history(profile.id, Infinity).map((h) => h.id));
+            const played = new Set(all.map((h) => h.id));
             const waiting = saved
                 .filter((i) => !played.has(i._id) && (i.type === 'movie' || i.type === 'series'))
                 .sort((a, b) => (Date.parse(b._mtime || '') || 0) - (Date.parse(a._mtime || '') || 0))

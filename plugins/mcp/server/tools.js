@@ -3,7 +3,7 @@
 // Never returned: emails, profile names, devices, file names or paths, release names, stream links.
 // What the profile watches is returned only when its own switch is on.
 
-const { kidSafe, chooseRelease, queueRelease, cleanStream, savedItems, saveItem, scopeLabel, profileHistory } = require('../../../server/sdk');
+const { kidSafe, chooseRelease, queueRelease, cleanStream, savedItems, saveItem, scopeLabel, profileHistory, mergePlays } = require('../../../server/sdk');
 
 const ID_RE = /^tt\d{1,10}$/;
 const SORTS = ['rating', 'popularity', 'votes', 'newest'];
@@ -11,7 +11,6 @@ const MAX_STREAMS = 400;
 const MAX_SEASONS = 3;
 const LIMITS = { add: 30, download: 10, follow: 5 };
 const DAY = 24 * 3600 * 1000;
-const SAME_PLAY = 6 * 3600 * 1000;
 const STATUS = { resume: 'resume', next: 'next_episode', upcoming: 'not_aired_yet' };
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -54,7 +53,7 @@ const DEFINITIONS = [
 
 const INSTRUCTIONS = 'HomeBot Cinema is the household\'s own media server. Use the IMDb ids that search and discovery return. "Save" (add_to_library) only bookmarks a title; "download" fetches it to the server. Ask the user before downloading or following anything. For what they are watching, what comes next and what they watched, use continue_watching, upcoming_episodes and watch_history.';
 
-function createTools({ tmdb, library, downloads, sentinel, quality, probeMany, raw, db, links, adminFor, fetchMeta, fetchStreams, upnext, plays, region = 'IN', now = () => Date.now() }) {
+function createTools({ tmdb, library, downloads, sentinel, quality, probeMany, raw, db, links, adminFor, fetchMeta, fetchStreams, upnext, plays = () => [], region = 'IN', now = () => Date.now() }) {
     const inFlight = new Set();
 
     const adultOnly = (who) => { if (who.link.profile.isKid) fail('not_for_kids_profile', 'This is not available for a kids profile.'); };
@@ -232,53 +231,22 @@ function createTools({ tmdb, library, downloads, sentinel, quality, probeMany, r
         const profileId = who.link.profile.id;
         const days = clamp(a.days, 1, 3650);
         const since = days ? now() - days * DAY : 0;
-        const byId = new Map();
-        const entry = (id, type) => {
-            if (!byId.has(id)) byId.set(id, { id, type, title: '', at: 0, ms: 0, season: null, episode: null, episodes: new Set(), finished: null });
-            return byId.get(id);
-        };
+        // the synced library topped up from the app's play log (30 s of real watching or more)
+        const synced = profileHistory(raw, profileId, Infinity, { playedOnly: true }).filter((h) => h.lastWatched >= since);
+        const merged = mergePlays(synced, plays(profileId).filter((p) => Date.parse(p.startedAt) >= since));
         const tag = (season, episode) => (season === null || season === undefined || episode === null || episode === undefined ? null : `S${pad(season)}E${pad(episode)}`);
-
-        // the app's play log (30 s of real watching or more), newest first. Always with the profile: without one it is everyone's
-        const log = plays ? plays() : null;
-        for (const p of log ? log.history({ profileId, limit: 1000 }).items : []) {
-            const at = Date.parse(p.startedAt);
-            // no IMDb id: a file opened by hand, whose name can be a release name
-            if (!ID_RE.test(String(p.metaId)) || !kindOf(p.type) || !(at >= since)) continue;
-            const e = entry(p.metaId, p.type);
-            e.title = e.title || p.name;
-            e.ms += Number(p.watchedMs) || 0;
-            if (tag(p.season, p.episode)) e.episodes.add(tag(p.season, p.episode));
-            if (at > e.at) Object.assign(e, { at, season: p.season, episode: p.episode });
-        }
-        // and the synced library, which also has what was played on a device that does not report plays
-        for (const h of profileHistory(raw, profileId, 1000, { playedOnly: true })) {
-            if (h.lastWatched < since) continue;
-            const e = entry(h.id, h.type);
-            e.title = h.name || e.title;
-            // the library is stamped all through a play and may already point at the following episode, so the log's
-            // episode stands unless the library saw a clearly later play
-            if (h.lastWatched > e.at) {
-                if (e.season === null || h.lastWatched - e.at > SAME_PLAY) Object.assign(e, { season: h.season, episode: h.episode });
-                e.at = h.lastWatched;
-            }
-            // the app counts finishes across a whole series, so only a movie can be called finished
-            if (h.type === 'movie') e.finished = h.finished;
-        }
 
         const query = short(a.query, 60).toLowerCase();
         const type = kindOf(a.type);
-        const items = [...byId.values()]
-            .filter((e) => (!type || e.type === type) && (!query || String(e.title).toLowerCase().includes(query)))
-            .sort((x, y) => y.at - x.at);
+        const items = merged.filter((e) => (!type || e.type === type) && (!query || String(e.name).toLowerCase().includes(query)));
         return {
             total: items.length,
             titles: items.slice(0, clamp(a.limit, 1, 50) || 20).map((e) => ({
-                imdb_id: e.id, type: e.type, title: short(e.title, 120), last_watched: new Date(e.at).toISOString(),
+                imdb_id: e.id, type: e.type, title: short(e.name, 120), last_watched: new Date(e.lastWatched).toISOString(),
                 ...(tag(e.season, e.episode) ? { season: e.season, episode: e.episode } : {}),
-                ...(e.episodes.size ? { episodes_played: [...e.episodes].slice(0, 10) } : {}),
-                ...(e.ms >= 60000 ? { minutes_watched: Math.round(e.ms / 60000) } : {}),
-                ...(e.finished === null ? {} : { finished: e.finished }),
+                ...(e.episodes && e.episodes.length ? { episodes_played: e.episodes.slice(0, 10).map((x) => tag(x.season, x.episode)) } : {}),
+                ...(e.watchedMs >= 60000 ? { minutes_watched: Math.round(e.watchedMs / 60000) } : {}),
+                ...(e.type === 'movie' ? { finished: e.finished } : {}),
             })),
         };
     }

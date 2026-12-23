@@ -86,7 +86,8 @@ available to plugins that `require` it (`ctx.plugins.get(id)`). To stay inactive
 
 Pure helpers come from **`server/sdk.js`** (also available as **`ctx.sdk`**), the only core file a plugin's server code may
 `require`. Private plugins in `data/plugins/` must use `ctx.sdk`, because no relative path reaches core from there: `chooseRelease`,
-`queueRelease`, `cleanStream`, `normalizeScope`, `scopeLabel`, `kidSafe`, `TMDB_MAX_PAGE`, `parseHistory`, `profileHistory`, `savedItems`, `saveItem`,
+`queueRelease`, `cleanStream`, `normalizeScope`, `scopeLabel`, `kidSafe`, `TMDB_MAX_PAGE`, `parseHistory`, `profileHistory`, `mergePlays`, `profilePlays`,
+`savedItems`, `saveItem`,
 `isInsideRoots`, `mediaRoots`. Need something else? Add it to the SDK in the same change.
 
 ### Hooks (`server/plugins/hooks.js`)

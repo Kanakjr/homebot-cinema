@@ -8,7 +8,7 @@ const { buildRows, buildTasteProfile, scoreCandidate } = require('./engine');
 const ID_RE = /^tt\d{1,10}$/;
 const CACHE_TTL_MS = 30 * 60 * 1000;
 
-function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer, now = () => Date.now(), log = { warn: () => null } }) {
+function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer, plays = () => [], now = () => Date.now(), log = { warn: () => null } }) {
     const getServerSet = () => {
         try { return library ? library.imdbIdsOnServer() : new Set(); } catch (_) { return new Set(); }
     };
@@ -18,7 +18,7 @@ function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer
 
     async function loadContext(profile) {
         const isKid = !!profile.is_kid;
-        const history = profileHistory(db.raw, profile.id, 40, { playedOnly: true });
+        const history = profileHistory(db.raw, profile.id, 40, { playedOnly: true, plays: plays(profile.id) });
         const { saved, blobStamp } = store.readSavedItems(profile.id);
         const feedbackMap = store.getFeedbackMap(profile.id);
         const liked = [...feedbackMap.values()].filter((f) => f.signal === 1).map((f) => ({ id: f.imdbId, type: f.type }));
@@ -176,7 +176,7 @@ function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer
                     }
                 } catch (_) { /* keep going with whatever is cached */ }
             }
-            const history = profileHistory(db.raw, req.profile.id, 40, { playedOnly: true });
+            const history = profileHistory(db.raw, req.profile.id, 40, { playedOnly: true, plays: plays(req.profile.id) });
             const { saved } = store.readSavedItems(req.profile.id);
             const neededIds = [...new Set([...history.map((h) => h.id), ...saved.map((s) => s.id), ...feedbackMap.keys(), imdbId])];
             const titlesById = store.getTitles(neededIds);

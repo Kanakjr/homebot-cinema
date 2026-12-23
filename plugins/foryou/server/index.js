@@ -1,7 +1,7 @@
 'use strict';
 // Plugin "foryou": Netflix-style personalized recommendation rows built locally per profile.
 
-const { kidSafe } = require('../../../server/sdk');
+const { kidSafe, profilePlays } = require('../../../server/sdk');
 const { MIGRATIONS, createStore } = require('./store');
 const { createIndexer } = require('./indexer');
 const { registerRoutes } = require('./routes');
@@ -30,6 +30,8 @@ function register(ctx, { now = () => Date.now() } = {}) {
         library: ctx.services.library,
         store,
         indexer,
+        // the play log is optional, and looked up when read: its plugin loads after this one
+        plays: (profileId) => profilePlays(ctx.plugins.get('nowplaying'), profileId),
         now,
         log: ctx.log,
     });

@@ -6,7 +6,7 @@ const { openDb } = require('../../../server/db');
 const { createTmdb } = require('../../../server/tmdb');
 const { fakeCtx } = require('../../../server/plugins/testing');
 const { register } = require('../server');
-const { buildRows } = require('../server/engine');
+const { buildRows, buildTasteProfile } = require('../server/engine');
 const { MIGRATIONS, createStore } = require('../server/store');
 
 function mkFakeTmdb(db, { extraMovies = [], extraTv = [] } = {}) {
@@ -334,7 +334,8 @@ test('routes: a saved title is not a watched one, and a title watched without sa
 
     const app = express();
     app.use(express.json());
-    const { ctx, disabled } = fakeCtx({ id: 'foryou', app, db, services: { tmdb: tmdbMock.tmdb, library: { imdbIdsOnServer: () => new Set(), list: () => ({ items: [] }) } } });
+    const plugins = {};
+    const { ctx, disabled } = fakeCtx({ id: 'foryou', app, db, plugins, services: { tmdb: tmdbMock.tmdb, library: { imdbIdsOnServer: () => new Set(), list: () => ({ items: [] }) } } });
     const testCtx = Object.create(ctx);
     Object.defineProperty(testCtx, 'auth', { value: { ...ctx.auth, requireProfile: (req, _res, next) => { req.profile = { id: 1, name: 'P', is_kid: 0 }; next(); } } });
     register(testCtx, { now: () => Date.parse('2026-12-02T10:00:00Z') });
@@ -355,5 +356,26 @@ test('routes: a saved title is not a watched one, and a title watched without sa
     const watched = await rows();
     assert.ok(watched.rows.some((r) => r.id === 'because:tt0000100'));
     assert.ok(!picked(watched).has('tt0000100'));
+
+    // the library has lost the play, the play log has it; its plugin registers after this one
+    const asked = [];
+    plugins.nowplaying = { history: { history: ({ profileId }) => {
+        asked.push(profileId);
+        return { items: [{ metaId: 'tt0000100', type: 'movie', name: 'Seed Odyssey', startedAt: stamp, watchedMs: 6500000, positionMs: 6900000, durationMs: 7000000 }] };
+    } } };
+    put.run(JSON.stringify({ items: { tt0000100: item('tt0000100', 'Seed Odyssey', { overallTimeWatched: 2000 }, { removed: true, temp: true }) } }), 's3');
+    const fromLog = await rows();
+    assert.ok(fromLog.rows.some((r) => r.id === 'because:tt0000100'));
+    assert.ok(!picked(fromLog).has('tt0000100'));
+    assert.deepEqual([...new Set(asked)], [1]);
+});
+
+test('a show with finished episodes still counts for, however little of the next one was seen', () => {
+    const titlesById = new Map([['tt7', { id: 'tt7', type: 'series', name: 'Long Runner', genres: [{ id: 18, name: 'Drama' }], keywords: [], directors: [], cast: [], recs: [] }]]);
+    const now = Date.parse('2026-12-20T00:00:00Z');
+    const early = { id: 'tt7', type: 'series', name: 'Long Runner', lastWatched: now - 10 * 86400000, progress: 0.03, finished: false };
+    const weight = (entry) => buildTasteProfile({ history: [entry], titlesById, now }).genres.get('g:drama').weight;
+    assert.ok(weight({ ...early, everFinished: true }) > 0);
+    assert.ok(weight({ ...early, everFinished: false }) < 0, 'something dropped after three minutes still counts against');
 });
 

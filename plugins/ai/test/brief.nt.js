@@ -38,7 +38,7 @@ test('parseHistory: newest first, one entry per title, only movies and series wi
     assert.equal(parseHistory([recent], 2).length, 2);
 });
 
-function world({ kid = false } = {}) {
+function world({ kid = false, plays } = {}) {
     const db = openDb(':memory:', ':memory:');
     const now = new Date().toISOString();
     db.raw.prepare('INSERT INTO profiles (name, is_kid, created_at) VALUES (\'Atharv Secretname\', ?, ?)').run(kid ? 1 : 0, now);
@@ -47,7 +47,7 @@ function world({ kid = false } = {}) {
     put.run(1, 'library_recent', JSON.stringify(recent), now);
     const staging = { list: () => [] };
     const brief = createBrief({
-        raw: db.raw, staging, region: 'IN', now: () => NOW,
+        raw: db.raw, staging, plays, region: 'IN', now: () => NOW,
         library: { list: ({ limit }) => ({ counts: { all: 2, movie: 1, series: 1, unmatched: 0 }, items: limit === 1 ? [] : [{ imdbId: 'tt9', type: 'movie', title: 'Server Movie', year: 2024, poster: 'p', id: 3, episodeCount: 0 }, { imdbId: 'tt10', type: 'series', title: 'Server Show', year: 2023, poster: 'p', id: 4, episodeCount: 12 }] }) },
         downloadsManager: { listDownloads: async () => ({ active: [{ title: 'Downloading Thing', status: 'downloading', progress: 0.42 }], disk: { freeGB: 400, totalGB: 931 } }) },
         sentinel: { getMonitored: () => [{ title: 'Monitored Show', scopeLabel: 'New episodes only' }] },
@@ -122,3 +122,24 @@ test('a title that was only saved is not watched, and is still known as saved', 
     assert.ok(catalog.has('tt20'));
     assert.ok(!w.brief.history(1, 40).some((h) => h.id === 'tt20'), 'get_watch_history reads this');
 });
+
+test('a show part-way through an episode is unfinished, and a play only the log has counts', async () => {
+    const asked = [];
+    const plays = (profileId) => {
+        asked.push(profileId);
+        return [{ metaId: 'tt30', type: 'series', name: 'Lost Show', season: 2, episode: 8, startedAt: day(2), watchedMs: 900000, positionMs: 980000, durationMs: 1000000 }];
+    };
+    const w = world({ plays });
+    const shelf = { uid: null, items: {
+        ...saved.items,
+        tt30: lib('tt30', 'Lost Show', 'series', { lastWatched: day(0) }),
+        tt31: lib('tt31', 'Long Runner', 'series', { lastWatched: day(0), timeOffset: 30000, duration: 1000000, timesWatched: 7, video_id: 'tt31:1:10' }),
+    } };
+    w.db.raw.prepare('UPDATE profile_blobs SET json = ? WHERE key = \'library\'').run(JSON.stringify(shelf));
+    const { text } = await w.brief.build({ profile: w.profile, login: { email: 'a@example.com', isAdmin: false } });
+    assert.match(text, /UNFINISHED[\s\S]*Long Runner S01E10 \(series\), today, 3% through/);
+    assert.match(text, /Lost Show S02E08 \(series\), 2 days ago, finished \[tt30\]/);
+    assert.ok(!text.includes('SAVED, NOT WATCHED YET'), 'both are watched titles now');
+    assert.deepEqual([...new Set(asked)], [1]);
+});
+
