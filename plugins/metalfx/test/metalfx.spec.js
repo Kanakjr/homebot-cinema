@@ -75,6 +75,19 @@ describe('metalfx plugin: engine description', () => {
     });
 });
 
+describe('metalfx plugin: panel styles', () => {
+    // A missing rule is silent: CSS modules just give undefined and the control renders as bare text.
+    it('defines every class the panel uses', () => {
+        const fs = require('fs');
+        const path = require('path');
+        const read = (file) => fs.readFileSync(path.join(__dirname, '../ui', file), 'utf8');
+        const used = new Set([...read('MetalFxStatsOverlay.js').matchAll(/styles\['([^']+)'\]/g)].map((m) => m[1]));
+        const less = read('MetalFxStatsOverlay.less');
+        const missing = [...used].filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(less));
+        expect(missing).toEqual([]);
+    });
+});
+
 describe('metalfx plugin: UI slots registration', () => {
     it('exports playerMenuItems, playerOverlays, and settingsSections slots recognized by host.js', () => {
         expect(SLOTS).toContain('playerMenuItems');
