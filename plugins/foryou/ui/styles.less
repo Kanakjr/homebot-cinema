@@ -641,3 +641,52 @@
         width: 8.8rem;
     }
 }
+
+.question {
+    margin: 1.1rem 0 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+
+    legend {
+        padding: 0;
+        margin-bottom: 0.5rem;
+        font-weight: 700;
+        font-size: 0.95rem;
+    }
+}
+
+.chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 0.4rem;
+}
+
+.lane-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    color: @muted;
+    font-size: 0.88rem;
+}
+
+.text-input {
+    box-sizing: border-box;
+    width: 100%;
+    height: 2.2rem;
+    margin-bottom: 0.4rem;
+    padding: 0 0.8rem;
+    border: 1px solid @border;
+    border-radius: 0.6rem;
+    background: @surface;
+    color: @fg;
+    font: inherit;
+
+    &:focus-visible {
+        border-color: var(--primary-accent-color);
+        outline: none;
+    }
+}

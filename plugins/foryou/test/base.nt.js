@@ -1,0 +1,145 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const { openDb } = require('../../../server/db');
+const { createTmdb } = require('../../../server/tmdb');
+const { fakeCtx } = require('../../../server/plugins/testing');
+const { register } = require('../server');
+const { normalizeBase } = require('../server/base');
+const { buildCuratedRows } = require('../server/curated');
+const { buildTasteProfile } = require('../server/engine');
+
+const NOW = Date.parse('2026-12-01T00:00:00Z');
+const G = { anime: ['Animation'], crime: ['Crime', 'Mystery'], comedy: ['Comedy'] };
+
+let seq = 1000;
+function title(name, genres, extra = {}) {
+    seq += 1;
+    return {
+        id: `tt${String(seq).padStart(7, '0')}`, type: 'series', name, year: 2015, poster: '/p.jpg', rating: 8, votes: 3000,
+        popularity: 10, language: 'en', runtimeMin: 40, genres: genres.map((g, i) => ({ id: i + 1, name: g })), genreIds: [],
+        keywords: [], directors: [], cast: [], recs: [], ...extra,
+    };
+}
+
+function world() {
+    const anime = Array.from({ length: 30 }, (_, i) => title(`Anime ${i}`, G.anime, { language: 'ja', rating: 7 + (i % 10) / 10 }));
+    const crime = Array.from({ length: 30 }, (_, i) => title(`Crime ${i}`, G.crime, { rating: 7 + (i % 10) / 10, type: i % 3 ? 'series' : 'movie' }));
+    const comedy = Array.from({ length: 30 }, (_, i) => title(`Comedy ${i}`, G.comedy, { rating: 7 + (i % 10) / 10, type: i % 2 ? 'series' : 'movie' }));
+    const hot = Array.from({ length: 6 }, (_, i) => title(`Hot ${i}`, ['Drama'], { year: 2026 }));
+    const reality = title('Hot Reality', ['Reality'], { year: 2026 });
+    const favourite = title('Favourite Detective', G.crime, { recs: crime.slice(0, 6).map((c) => c.id) });
+    const want = title('Wanted Show', G.crime);
+    const pool = [...anime, ...crime, ...comedy, ...hot, reality, favourite, want];
+    const base = normalizeBase({
+        answers: { never: ['reality'], trending: 0.2, languages: ['en', 'ja'] },
+        lanes: { anime: 0.8, minds: 1, comedy: 0.6 },
+        anchors: [{ ...favourite, lane: 'minds' }],
+        wants: [want],
+    });
+    const input = {
+        base, pool, titlesById: new Map(pool.map((t) => [t.id, t])), trendingIds: [reality.id, ...hot.map((h) => h.id)],
+        genreByKey: new Map(), now: NOW,
+    };
+    return { input, anime, crime, comedy, hot, reality, favourite, want };
+}
+
+const likes = (titles) => new Map(titles.map((t) => [t.id, { imdbId: t.id, type: t.type, signal: 1, updatedAt: NOW }]));
+const top = (built) => built.rows.find((r) => r.id === 'top-picks').items;
+const share = (items, prefix) => items.filter((i) => i.name.startsWith(prefix)).length;
+
+test('a like or two does not move the page', () => {
+    const { input, anime } = world();
+    const before = buildCuratedRows(input);
+    const after = buildCuratedRows({ ...input, feedbackMap: likes(anime.slice(0, 2)) });
+    assert.deepEqual(after.rows.map((r) => r.id), before.rows.map((r) => r.id));
+    assert.deepEqual(before.rows.map((r) => r.id), ['top-picks', 'watchlist', 'lane:minds', 'lane:anime', 'lane:comedy']);
+    const kept = top(after).slice(0, 10).filter((i) => top(before).slice(0, 10).some((j) => j.id === i.id));
+    assert.ok(kept.length >= 8, `only ${kept.length} of the top 10 stayed`);
+    assert.ok(Math.abs(share(top(after), 'Anime') - share(top(before), 'Anime')) <= 1);
+});
+
+test('many likes shift a lane, within a cap, and never reorder or add rows', () => {
+    const { input, anime } = world();
+    const before = buildCuratedRows(input);
+    const after = buildCuratedRows({ ...input, feedbackMap: likes(anime) });
+    assert.deepEqual(after.rows.map((r) => r.id), before.rows.map((r) => r.id));
+    assert.ok(share(top(after), 'Anime') > share(top(before), 'Anime'));
+    assert.ok(share(top(after), 'Crime') >= 4, 'the strongest taste stays strong');
+});
+
+test('top picks: one in five is trending, skips apply to it, favourites and the watchlist are kept out', () => {
+    const { input, favourite, want } = world();
+    const built = buildCuratedRows(input);
+    const items = top(built);
+    assert.equal(items.length, 20);
+    assert.deepEqual(items.map((i, n) => (i.name.startsWith('Hot') ? n + 1 : 0)).filter(Boolean), [5, 10, 15, 20]);
+    const all = built.rows.flatMap((r) => r.items.map((i) => i.name));
+    assert.ok(!all.includes('Hot Reality'));
+    assert.ok(!all.includes(favourite.name), 'a favourite has been seen');
+    assert.deepEqual(built.rows.find((r) => r.id === 'watchlist').items.map((i) => i.id), [want.id]);
+    assert.equal(all.length, new Set(all).size, 'no title twice on the page');
+});
+
+test('a series between two episodes is watched, but says little about taste', () => {
+    const opened = title('Opened', G.crime);
+    const taste = buildTasteProfile({
+        titlesById: new Map([[opened.id, opened]]),
+        history: [{ id: opened.id, type: 'series', name: 'Opened', lastWatched: NOW - 5 * 24 * 3600 * 1000, progress: 0, finished: false }],
+        now: NOW,
+    });
+    assert.ok(taste.watchedIds.has(opened.id));
+    assert.deepEqual(taste.seeds, []);
+    assert.ok(taste.genres.get('g:crime') === undefined || taste.genres.get('g:crime').weight >= 0, 'never counted against it');
+});
+
+test('normalizeBase drops junk and keeps defaults', () => {
+    const base = normalizeBase({ answers: { trending: 9, evening: 'x', never: ['reality', 'nope'] }, lanes: { minds: 5, bogus: 1 }, anchors: [{ id: 'bad' }] });
+    assert.equal(base.answers.trending, 0.2);
+    assert.equal(base.answers.evening, 'mix');
+    assert.deepEqual(base.answers.never, ['reality']);
+    assert.deepEqual(base.lanes, { minds: 1 });
+    assert.deepEqual(base.anchors, []);
+});
+
+test('routes: the base is per profile, loads a seed file once, and is not offered to kids', async () => {
+    const db = openDb(':memory:', ':memory:');
+    const fetchJson = async (p) => (p.startsWith('/genre/') ? { genres: [] } : { results: [], movie_results: [], tv_results: [] });
+    const tmdb = createTmdb({ raw: db.raw, fetchJson, apiKey: 'test' });
+    db.raw.prepare('INSERT INTO profiles (id, name, is_kid, created_at) VALUES (1, \'A\', 0, \'2026-01-01\'), (2, \'B\', 0, \'2026-01-01\'), (3, \'K\', 1, \'2026-01-01\')').run();
+    const app = express();
+    app.use(express.json());
+    let active = { id: 1, name: 'A', is_kid: 0 };
+    const { ctx, dataPath } = fakeCtx({ id: 'foryou', app, db, services: { tmdb } });
+    const testCtx = Object.create(ctx);
+    Object.defineProperty(testCtx, 'auth', { value: { ...ctx.auth, requireProfile: (req, _res, next) => { req.profile = active; next(); } } });
+    const { indexer } = register(testCtx);
+    const seed = path.join(dataPath, 'plugin-data', 'foryou', 'base-profile-1.json');
+    fs.mkdirSync(path.dirname(seed), { recursive: true });
+    fs.writeFileSync(seed, JSON.stringify({ lanes: { minds: 1 } }));
+
+    const srv = app.listen(0);
+    try {
+        const url = `http://127.0.0.1:${srv.address().port}/api/foryou/base`;
+        const get = async () => (await fetch(url)).json();
+        const put = (base) => fetch(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ base }) });
+
+        assert.deepEqual((await get()).base.lanes, { minds: 1 });
+        assert.ok(!fs.existsSync(seed) && fs.existsSync(`${seed}.imported`));
+        active = { id: 2, name: 'B', is_kid: 0 };
+        assert.equal((await get()).base, null);
+        assert.equal((await put({ lanes: { comedy: 1 } })).status, 200);
+        await indexer.primeProfile(2);
+        assert.deepEqual((await get()).base.lanes, { comedy: 1 });
+        active = { id: 1, name: 'A', is_kid: 0 };
+        assert.deepEqual((await get()).base.lanes, { minds: 1 });
+        active = { id: 3, name: 'K', is_kid: 1 };
+        assert.equal((await fetch(url)).status, 403);
+        assert.equal((await put({ lanes: { horror: 1 } })).status, 403);
+    } finally {
+        srv.close();
+    }
+});

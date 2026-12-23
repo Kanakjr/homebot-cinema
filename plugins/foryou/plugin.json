@@ -1,7 +1,7 @@
 {
     "id": "foryou",
     "name": "For You",
-    "description": "Netflix-style personalized recommendation rows (Top Picks, Because you watched, mood/genre mixes, On Your Server) computed locally per profile from watch history, feedback and cached TMDB metadata.",
+    "description": "Personalized recommendation rows computed locally per profile. A base taste profile (answered in the app) anchors the rows; watches and feedback adjust them slowly. Without one: Top Picks, Because you watched and genre mixes.",
     "version": "1.0.0",
     "defaultEnabled": true,
     "env": [

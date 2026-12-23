@@ -62,6 +62,7 @@ function buildQuery(kind, f, genreIds) {
     if (f.minRating) q['vote_average.gte'] = f.minRating;
     if (f.minVotes) q['vote_count.gte'] = f.minVotes;
     if (genreIds.length) q.with_genres = genreIds.join(','); // comma = all of them
+    if (f.keywords && f.keywords.length) q.with_keywords = f.keywords.join('|'); // TMDB keyword ids, any of them
     if (f.providers && f.providers.length) {
         q.with_watch_providers = f.providers.join('|'); // pipe = any of them
         q.watch_region = f.region;
@@ -203,6 +204,33 @@ function createTmdb({ apiKey, apiBase, raw, fetchJson, region: regionIn = 'IN', 
         }));
         const items = parts.flatMap((p) => p.items).sort((a, b) => b.votes - a.votes);
         return { items, hidden: parts.reduce((n, p) => n + p.hidden, 0) };
+    }
+
+    /** What people are watching this week (movies and series together, most talked about first). */
+    async function trending() {
+        if (!configured()) throw Object.assign(new Error('tmdb_not_configured'), { status: 503 });
+        const data = await memo('trending:week', DAY / 4, () => get('/trending/all/week', { language: 'en-US' }));
+        const results = ((data && data.results) || []).filter((r) => r && (r.media_type === 'movie' || r.media_type === 'tv') && r.poster_path);
+        const shaped = await Promise.all(['movie', 'tv'].map((kind) => shapeResults(kind, results.filter((r) => r.media_type === kind), false)));
+        const byKey = new Map(shaped.flatMap((s) => s.items).map((i) => [`${i.type === 'series' ? 'tv' : 'movie'}:${i.tmdbId}`, i]));
+        return { items: results.map((r) => byKey.get(`${r.media_type}:${r.id}`)).filter(Boolean) };
+    }
+
+    /** Films a named person directed or acted in, best known first. */
+    async function personMovies(name, role = 'actor') {
+        if (!configured()) throw Object.assign(new Error('tmdb_not_configured'), { status: 503 });
+        const q = String(name || '').trim().slice(0, 80);
+        if (q.length < 2) return { items: [] };
+        const found = await memo(`ps:${q.toLowerCase()}`, DAY, () => get('/search/person', { query: q, include_adult: 'false' }));
+        const person = ((found && found.results) || [])[0];
+        if (!person) return { items: [] };
+        const credits = await memo(`pc:${person.id}`, DAY, () => get(`/person/${person.id}/movie_credits`, { language: 'en-US' }));
+        const list = role === 'director'
+            ? ((credits && credits.crew) || []).filter((c) => c.job === 'Director')
+            // cameos and voice bits are billed far down; documentaries are about the person, not by them
+            : ((credits && credits.cast) || []).filter((c) => (c.order === undefined || c.order < 8) && !(c.genre_ids || []).some((g) => g === 99 || g === 16));
+        const best = list.filter((c) => c.poster_path && c.vote_count >= 500 && c.vote_average >= 6.5).sort((a, b) => b.vote_count - a.vote_count).slice(0, 25);
+        return shapeResults('movie', best, false);
     }
 
     /** IMDb id -> TMDB kind and id (null when TMDB does not know it). */
@@ -361,7 +389,7 @@ function createTmdb({ apiKey, apiBase, raw, fetchJson, region: regionIn = 'IN', 
         };
     }
 
-    return { configured, options, discover, search, byImdb, details, externalIds, collectionFor, similarFor, titleProfile, region };
+    return { configured, options, trending, personMovies, discover, search, byImdb, details, externalIds, collectionFor, similarFor, titleProfile, region };
 }
 
 module.exports = { normalizeRegion, createTmdb, httpFetchJson, buildQuery, kidSafe, MAX_PAGE, LANGUAGES, DEFAULT_API };

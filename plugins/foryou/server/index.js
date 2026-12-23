@@ -32,6 +32,7 @@ function register(ctx, { now = () => Date.now() } = {}) {
         indexer,
         // the play log is optional, and looked up when read: its plugin loads after this one
         plays: (profileId) => profilePlays(ctx.plugins.get('nowplaying'), profileId),
+        seedDir: ctx.dataDir,
         now,
         log: ctx.log,
     });

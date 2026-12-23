@@ -10,10 +10,15 @@ Contract: `docs/plugins.md`. Only what is special here.
 - **Server** (`server/`):
   - `store.js`: SQLite schema (`foryou_titles`, `foryou_feedback`, `foryou_prefs`, `foryou_cache`) and profile bucket readers.
   - `indexer.js`: incremental local TMDB metadata + candidate pool caching with concurrency caps and in-flight coalescing.
-  - `engine.js`: pure per-profile taste model, candidate scoring, explainability (`reasons`), diversity re-ranking, and 20–30 dynamic row builders.
-  - `routes.js`: `GET /api/foryou/rows`, `POST /api/foryou/refresh`, `GET/POST /api/foryou/feedback`, `GET /api/foryou/taste` (all behind `ctx.auth.requireProfile`).
+  - `engine.js`: pure per-profile taste model, candidate scoring, explainability (`reasons`), diversity re-ranking. Its 20–30 dynamic rows are only for profiles **without** a base taste profile.
+  - `base.js`: the **base taste profile** schema (`normalizeBase`) and the lane catalog (`LANES`: gate, match rules, TMDB candidate queries).
+  - `curated.js`: rows for a profile with a base. Fixed order and ids (`top-picks`, `watchlist`, `lane:<id>`, `people`); Top Picks takes lanes in proportion to their weight with 1 in N trending. Behaviour is damped by evidence and capped (`MAX_LANE_SHIFT`, `MAX_BEHAVIOUR`): a like or two must not move the page (`test/base.nt.js`). Bump `ENGINE_VERSION` in `routes.js` when ranking changes.
+  - `indexer.primeProfile`: background indexing of a base's favourites, lane queries, people and weekly trending; `/rows` answers `building: true` meanwhile.
+  - `routes.js`: `GET /api/foryou/rows`, `POST /api/foryou/refresh`, `GET/POST /api/foryou/feedback`, `GET /api/foryou/taste`, `GET/PUT/DELETE /api/foryou/base` (adult profiles only), `GET /api/foryou/search` (all behind `ctx.auth.requireProfile`).
 - **UI** (`ui/`):
   - Slot `boardRows` (`BoardRows.js`): single **Top Picks for \<Profile\>** row on Home (`Board.js`), with *"All For You →"* link to `#/foryou`.
-  - Slot `sidebarTabs` + `routes` (`/foryou`): **For You** tab in the left sidebar directly below Discover, opening the full Netflix-style 20–30 row browse page with taste summary, filters, 👍/👎 feedback, *"Why?"* explanations, and feedback manager.
+  - `TasteProfile.js`: the taste questions (from the For You header). Likes and dismissals update cards in place (`state.follow`) without refetching.
+  - Slot `sidebarTabs` + `routes` (`/foryou`): **For You** tab in the left sidebar directly below Discover, opening the browse page with taste summary, filters, 👍/👎 feedback, *"Why?"* explanations, and feedback manager.
   - Slot `metaDetailsSections` (`TitleFeedback.js`): compact match & 👍/👎 bar on movie/series detail pages.
+- **Seeding a profile** without the UI: `data/plugin-data/foryou/base-profile-<profileId>.json` (the `normalizeBase` shape) is imported once if that profile has none. Personal, never in git.
 - **Tests**: `test/*.nt.js` (server/engine/routes with `fakeCtx` + in-memory SQLite) and `test/*.spec.js` (UI slot contract).

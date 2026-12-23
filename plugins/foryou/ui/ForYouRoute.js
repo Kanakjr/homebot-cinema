@@ -7,6 +7,7 @@ const { MainNavBars } = require('stremio/components');
 const PageHeader = require('stremio/components/PageHeader');
 const { api } = require('stremio/common/serverApi');
 const RecoRow = require('./RecoRow');
+const TasteProfile = require('./TasteProfile');
 const state = require('./state');
 const styles = require('./styles');
 
@@ -18,6 +19,8 @@ const ForYouPage = () => {
     const [onServer, setOnServer] = React.useState(false);
     const [refreshing, setRefreshing] = React.useState(false);
     const [fbOpen, setFbOpen] = React.useState(false);
+    const [profileOpen, setProfileOpen] = React.useState(false);
+    const closeProfile = React.useCallback(() => setProfileOpen(false), []);
     const [fbData, setFbData] = React.useState({ liked: [], dismissed: [] });
 
     const load = React.useCallback((force = false) => {
@@ -35,11 +38,14 @@ const ForYouPage = () => {
         return load(false);
     }, [load]);
 
+    React.useEffect(() => state.follow(setData, () => load(true)), [load]);
+
+    // the server is still indexing a new taste profile: ask again shortly
     React.useEffect(() => {
-        return state.subscribe(() => {
-            load(true);
-        });
-    }, [load]);
+        if (!data || !data.building) return undefined;
+        const timer = setTimeout(() => load(true), 5000);
+        return () => clearTimeout(timer);
+    }, [data, load]);
 
     const loadFeedbackList = React.useCallback(() => {
         api('GET', '/api/foryou/feedback').then(setFbData).catch(() => null);
@@ -88,6 +94,7 @@ const ForYouPage = () => {
     const profileName = data?.profile?.name || 'You';
     const isKid = !!data?.profile?.isKid;
     const taste = data?.taste;
+    const hasBase = !!data?.hasBase;
     const feedbackCount = (taste?.likedCount || 0) + (taste?.dismissedCount || 0);
 
     return (
@@ -95,11 +102,16 @@ const ForYouPage = () => {
             <PageHeader
                 eyebrow={isKid ? 'FOR YOU · KIDS MODE' : 'FOR YOU · LOCAL ENGINE'}
                 title={isKid ? `Kids Picks for ${profileName}` : `Picked for ${profileName}`}
-                subtitle={taste && taste.watchedCount > 0
+                subtitle={hasBase ? 'Anchored on your taste profile. Likes and watches adjust it slowly.' : taste && taste.watchedCount > 0
                     ? `Built locally from ${taste.watchedCount} watched ${taste.watchedCount === 1 ? 'title' : 'titles'}${taste.likedCount ? ` and ${taste.likedCount} ${taste.likedCount === 1 ? 'like' : 'likes'}` : ''}`
                     : 'Watch or like titles to personalize every row on this page'}
                 actions={(
                     <div className={styles['board-actions']}>
+                        {data && !isKid ? (
+                            <button type="button" className={styles['pill-btn']} onClick={() => setProfileOpen(true)}>
+                                {hasBase ? 'Taste profile' : 'Set up taste profile'}
+                            </button>
+                        ) : null}
                         <button type="button" className={styles['pill-btn']} onClick={() => setFbOpen(true)}>
                             Feedback{feedbackCount ? ` (${feedbackCount})` : ''}
                         </button>
@@ -112,7 +124,7 @@ const ForYouPage = () => {
 
             {taste && (taste.topGenres.length > 0 || taste.topThemes.length > 0) ? (
                 <div className={styles['taste-bar']} aria-label="Your taste profile">
-                    {taste.topGenres.slice(0, 5).map((g) => <span key={g} className={styles['taste-chip']}>{g}</span>)}
+                    {taste.topGenres.slice(0, hasBase ? 9 : 5).map((g) => <span key={g} className={styles['taste-chip']}>{g}</span>)}
                     {taste.topThemes.slice(0, 4).map((k) => <span key={k} className={styles['taste-chip']}>#{k}</span>)}
                     {taste.topLanguages.slice(0, 2).map((l) => <span key={l} className={styles['taste-chip']}>{l}</span>)}
                 </div>
@@ -138,6 +150,11 @@ const ForYouPage = () => {
                 </button>
             </div>
 
+            {data && !hasBase && !isKid ? (
+                <div className={styles['cold-notice']}>Answer a few questions to give For You a steady base, so a like or two cannot swing it.</div>
+            ) : null}
+            {data?.building ? <div className={styles['cold-notice']} role="status">Indexing your favourites. Rows fill in over the next minute or so.</div> : null}
+
             {error ? <div className={styles['cold-notice']}>{error}</div> : null}
 
             {loading && !data ? (
@@ -161,6 +178,8 @@ const ForYouPage = () => {
             {data && data.rows ? data.rows.map((row) => (
                 <RecoRow key={row.id} row={row} onFeedback={onFeedback} />
             )) : null}
+
+            {profileOpen ? <TasteProfile onClose={closeProfile} /> : null}
 
             {fbOpen ? (
                 <div className={styles['modal-scrim']} onMouseDown={() => setFbOpen(false)}>

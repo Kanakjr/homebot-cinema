@@ -40,7 +40,7 @@ async function fetchRows({ profileId, scope = 'board', type = 'all', onServer = 
     if (onServer) q.set('onServer', '1');
     if (excludeIds && excludeIds.length) q.set('exclude', excludeIds.slice(0, 40).join(','));
     const data = await api('GET', `/api/foryou/rows?${q.toString()}`);
-    cache.set(k, data);
+    if (!data || !data.building) cache.set(k, data);
     return data;
 }
 
@@ -55,6 +55,27 @@ async function refreshRecommendations() {
     await api('POST', '/api/foryou/refresh');
     invalidateCache();
     notify({ kind: 'refresh' });
+}
+
+async function saveBase(base) {
+    const res = await api('PUT', '/api/foryou/base', { base });
+    invalidateCache();
+    notify({ kind: 'base' });
+    return res;
+}
+
+/**
+ * What an open page does when something changes. A like or a dismiss only updates the cards on screen: refetching there
+ * would reshuffle the page under the person's hands.
+ */
+function follow(setData, reload) {
+    return subscribe((event) => {
+        if (event.kind === 'feedback') {
+            setData((prev) => (prev ? { ...prev, rows: applyOptimisticFeedback(prev.rows, event.imdbId, event.signal) } : prev));
+        } else {
+            reload();
+        }
+    });
 }
 
 function applyOptimisticFeedback(rows, imdbId, signal) {
@@ -75,6 +96,8 @@ module.exports = {
     fetchRows,
     sendFeedback,
     refreshRecommendations,
+    saveBase,
+    follow,
     applyOptimisticFeedback,
     keyOf,
 };

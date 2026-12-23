@@ -3,6 +3,7 @@
 // All tables are prefixed with `foryou_` and versioned via ctx.db.migrate.
 
 const { savedItems } = require('../../../server/sdk');
+const { normalizeBase } = require('./base');
 
 const ID_RE = /^tt\d{1,10}$/;
 
@@ -51,6 +52,18 @@ const MIGRATIONS = [
         fingerprint  TEXT NOT NULL,
         payload_json TEXT NOT NULL,
         built_at     INTEGER NOT NULL
+    )`,
+    `CREATE TABLE foryou_base (
+        profile_id  INTEGER PRIMARY KEY,
+        base_json   TEXT NOT NULL,
+        primed_json TEXT NOT NULL DEFAULT '{}',
+        primed_at   INTEGER NOT NULL DEFAULT 0,
+        updated_at  INTEGER NOT NULL
+    )`,
+    `CREATE TABLE foryou_trending (
+        imdb_id    TEXT PRIMARY KEY,
+        rank       INTEGER NOT NULL,
+        fetched_at INTEGER NOT NULL
     )`,
 ];
 
@@ -314,6 +327,51 @@ function createStore({ raw, now = () => Date.now(), kidSafe }) {
         delProfileCache.run(`${profileId}:%`);
     }
 
+    const selBase = raw.prepare('SELECT * FROM foryou_base WHERE profile_id = ?');
+    const putBase = raw.prepare(`INSERT INTO foryou_base (profile_id, base_json, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(profile_id) DO UPDATE SET base_json = excluded.base_json, updated_at = excluded.updated_at, primed_at = 0`);
+
+    function getBase(profileId) {
+        const row = selBase.get(profileId);
+        if (!row) return null;
+        return {
+            base: normalizeBase(safeJson(row.base_json, {})),
+            primed: safeJson(row.primed_json, {}),
+            primedAt: row.primed_at,
+            updatedAt: row.updated_at,
+        };
+    }
+
+    function setBase(profileId, input) {
+        const base = normalizeBase(input);
+        putBase.run(profileId, JSON.stringify(base), now());
+        clearProfileCache(profileId);
+        return base;
+    }
+
+    /** stamp: the updatedAt of the base that was primed; a newer edit stays unprimed */
+    function setPrimed(profileId, stamp, primed) {
+        raw.prepare('UPDATE foryou_base SET primed_json = ?, primed_at = ? WHERE profile_id = ? AND updated_at = ?')
+            .run(JSON.stringify(primed), now(), profileId, stamp);
+    }
+
+    function deleteBase(profileId) {
+        raw.prepare('DELETE FROM foryou_base WHERE profile_id = ?').run(profileId);
+        clearProfileCache(profileId);
+    }
+
+    function setTrending(ids) {
+        if (!ids.length) return;
+        raw.exec('DELETE FROM foryou_trending');
+        const put = raw.prepare('INSERT OR IGNORE INTO foryou_trending (imdb_id, rank, fetched_at) VALUES (?, ?, ?)');
+        ids.forEach((id, rank) => put.run(id, rank, now()));
+    }
+
+    function getTrending() {
+        const rows = raw.prepare('SELECT imdb_id, fetched_at FROM foryou_trending ORDER BY rank').all();
+        return { ids: rows.map((r) => r.imdb_id), fetchedAt: rows.length ? rows[0].fetched_at : 0 };
+    }
+
     function getSeedSalt(profileId) {
         const row = selPrefs.get(profileId);
         return row ? Number(row.seed_salt) || 0 : 0;
@@ -343,6 +401,12 @@ function createStore({ raw, now = () => Date.now(), kidSafe }) {
         clearProfileCache,
         getSeedSalt,
         bumpSeedSalt,
+        getBase,
+        setBase,
+        setPrimed,
+        deleteBase,
+        setTrending,
+        getTrending,
     };
 }
 

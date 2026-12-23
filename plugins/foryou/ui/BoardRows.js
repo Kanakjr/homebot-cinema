@@ -28,11 +28,14 @@ const BoardRows = ({ profileId, excludeIds, onHeroItems }) => {
         return load(false);
     }, [load]);
 
+    React.useEffect(() => state.follow(setData, () => load(true)), [load]);
+
+    // the server is still indexing a new taste profile: ask again shortly
     React.useEffect(() => {
-        return state.subscribe(() => {
-            load(true);
-        });
-    }, [load]);
+        if (!data || !data.building) return undefined;
+        const timer = setTimeout(() => load(true), 5000);
+        return () => clearTimeout(timer);
+    }, [data, load]);
 
     const onFeedback = React.useCallback(async (item, signal) => {
         setData((prev) => (prev ? { ...prev, rows: state.applyOptimisticFeedback(prev.rows, item.id, signal) } : prev));

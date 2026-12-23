@@ -6,6 +6,7 @@ const { kidSafe } = require('../../../server/sdk');
 
 const DAY = 24 * 3600 * 1000;
 const HALF_LIFE_DAYS = 21;
+const MAX_SEED_EDGE = 0.9; // one title, however much it was liked, cannot fill the "similar to" signal by itself
 
 let langNames = null;
 function languageLabel(code) {
@@ -101,7 +102,7 @@ function buildTasteProfile({ history = [], saved = [], feedbackMap = new Map(), 
                 if (!cid || cid === imdbId) return;
                 const rankFactor = 1 - Math.min(0.6, rank * 0.025);
                 const list = neighbors.get(cid) || [];
-                list.push({ seedId: imdbId, seedName: seedName || meta.name, weight: weight * rankFactor });
+                list.push({ seedId: imdbId, seedName: seedName || meta.name, weight: Math.min(MAX_SEED_EDGE, weight * rankFactor) });
                 neighbors.set(cid, list);
             });
         }
@@ -129,14 +130,14 @@ function buildTasteProfile({ history = [], saved = [], feedbackMap = new Map(), 
         if (!h || !h.id) continue;
         const fb = feedbackMap.get(h.id);
         if (fb && fb.signal === -1) continue;
-        if (h.finished || (h.progress !== null && h.progress >= 0.15) || h.lastWatched) watchedIds.add(h.id);
+        watchedIds.add(h.id);
         const ageDays = Math.max(0, (now - (h.lastWatched || now)) / DAY);
         const recency = Math.max(0.15, Math.exp(-ageDays / HALF_LIFE_DAYS));
         let engagement = 1.0;
         // a show with finished episodes is liked, however far into the next one the viewer is
         const done = h.finished || h.everFinished;
         if (done) engagement = 1.4;
-        else if (h.progress !== null && h.progress < 0.12 && ageDays > 2) engagement = -0.35;
+        else if (h.progress !== null && h.progress < 0.12) engagement = 0.2; // opened, or a series between episodes: says little
         const w = recency * engagement;
         applyTitle(h.id, w, { seedName: h.name, isSeed: done || engagement >= 1.0, typeHint: h.type });
     }
@@ -579,4 +580,4 @@ function buildRows({
     };
 }
 
-module.exports = { buildTasteProfile, scoreCandidate, diversify, buildRows, languageLabel };
+module.exports = { buildTasteProfile, scoreCandidate, diversify, buildRows, languageLabel, stripInternal, deterministicJitter };

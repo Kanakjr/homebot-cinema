@@ -3,6 +3,8 @@
 // Pulls metadata and discovery candidates from ctx.services.tmdb + ctx.services.library and persists them into SQLite
 // (`foryou_titles`). All recommendation scoring and filtering stays local on top of this SQLite index.
 
+const { LANES } = require('./base');
+
 const DAY = 24 * 3600 * 1000;
 const ENRICH_TTL = 14 * DAY;
 const POOL_TTL = DAY;
@@ -149,7 +151,68 @@ function createIndexer({ tmdb, library, store, now = () => Date.now(), log = { w
         }
     }
 
-    return { ensurePool, getGenreLookup };
+    const priming = new Map();
+
+    async function refreshTrending(genres) {
+        if (now() - store.getTrending().fetchedAt < DAY) return;
+        const { items } = await tmdb.trending();
+        store.upsertBasicItems(items, genres.byKey);
+        store.setTrending(items.map((i) => i.id));
+    }
+
+    async function prime(base) {
+        const genres = await getGenreLookup();
+        let failed = 0;
+        const attempt = async (fn) => {
+            try { await fn(); } catch (e) { failed++; log.warn(`taste profile indexing: ${e.message}`); }
+        };
+
+        // 1. the favourites themselves: their "people also liked" lists are what the lanes are built around
+        const titles = [...base.anchors, ...base.wants, ...base.quit];
+        const have = store.getTitles(titles.map((t) => t.id));
+        const stale = titles.filter((t) => { const row = have.get(t.id); return !row || !row.enriched || now() - row.updatedAt > ENRICH_TTL; });
+        await runLimited(stale, 3, (t) => attempt(() => enrichSeed(t, genres)));
+
+        // 2. candidates per lane
+        const queries = LANES.filter((l) => base.lanes[l.id]).flatMap((l) => l.discover.map((q) => ({ ...q, lane: l.id })));
+        const tagged = {};
+        await runLimited(queries, 3, ({ lane, tag, ...q }) => attempt(async () => {
+            const known = new Set([...genres.byKey.entries()].filter(([k]) => k.startsWith(`${q.type}:`)).map(([, name]) => name));
+            if ((q.genres || []).some((g) => !known.has(g))) return; // TMDB renamed or dropped a genre
+            for (const page of [1, 2]) {
+                const res = await tmdb.discover({ ...q, page });
+                if (!res || !Array.isArray(res.items)) continue;
+                store.upsertBasicItems(res.items, genres.byKey);
+                if (tag) tagged[lane] = [...(tagged[lane] || []), ...res.items.map((i) => i.id)];
+            }
+        }));
+
+        // 3. films of the directors and actors named
+        const peopleTitles = {};
+        await runLimited(base.people, 2, (p) => attempt(async () => {
+            const { items } = await tmdb.personMovies(p.name, p.role);
+            store.upsertBasicItems(items, genres.byKey);
+            peopleTitles[p.name] = items.map((i) => i.id);
+        }));
+
+        await attempt(() => refreshTrending(genres));
+        return { peopleTitles, tagged, failed };
+    }
+
+    /** Index what a base profile needs. Safe to call often: one run per profile at a time, fresh data is not fetched again. */
+    function primeProfile(profileId) {
+        if (priming.has(profileId)) return priming.get(profileId);
+        const entry = store.getBase(profileId);
+        if (!entry) return Promise.resolve();
+        const task = prime(entry.base)
+            .then((primed) => store.setPrimed(profileId, entry.updatedAt, { ...entry.primed, ...primed }))
+            .catch((e) => log.warn(`taste profile indexing failed: ${e.message}`))
+            .finally(() => priming.delete(profileId));
+        priming.set(profileId, task);
+        return task;
+    }
+
+    return { ensurePool, getGenreLookup, primeProfile, isPriming: (profileId) => priming.has(profileId) };
 }
 
 module.exports = { createIndexer, ENRICH_TTL, MIN_POOL_SIZE };
