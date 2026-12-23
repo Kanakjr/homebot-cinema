@@ -182,6 +182,9 @@ test('home panel: relays the switch and scenes, admin only, unavailable without 
     fromCompanion({ auto: true, hold: 'level', level: 30, scenes: [{ id: 'red', name: 'Red', color: '#e5383b' }, { id: 'x', name: 'X', color: 'url(y)' }] });
     const dimmed = await (await admin.call()).json();
     assert.deepEqual([dimmed.hold, dimmed.level], ['level', 30]);
+    fromCompanion({ auto: false, hold: null, level: 40, scene: 'red' });
+    assert.equal((await (await admin.call()).json()).scene, 'red');
+    fromCompanion({ auto: true, hold: 'level', level: 30, scenes: [{ id: 'red', name: 'Red', color: '#e5383b' }, { id: 'x', name: 'X', color: 'url(y)' }] });
     assert.deepEqual(dimmed.scenes, [{ id: 'red', name: 'Red', color: '#e5383b' }, { id: 'x', name: 'X' }]);
     assert.equal((await admin.call({ level: 0 })).status, 400);
     assert.equal((await admin.call({ level: 40 })).status, 200);

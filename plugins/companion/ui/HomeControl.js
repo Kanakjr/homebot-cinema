@@ -63,14 +63,20 @@ const HomeControl = () => {
             });
     }, [load]);
 
-    const sendLevel = (event) => {
-        const level = Number(event.target.value);
-        if (dragging === null) return;
+    // Sent on the input's native "change" (finger or mouse let go, or a key press). React's onChange is
+    // really "input", which fires on every movement.
+    const commit = React.useRef(null);
+    commit.current = (level) => {
         setDragging(null);
-        change({ level }, { level, hold: home.auto ? 'level' : null });
+        change({ level }, { level, hold: home && home.auto ? 'level' : null });
     };
+    const slider = React.useCallback((node) => {
+        if (node) node.addEventListener('change', (event) => commit.current(Number(event.target.value)));
+    }, []);
 
     if (!home || !home.available) return null;
+    // the scene the lamps show, also with Auto-dim off (an older companion only says what it holds)
+    const shown = 'scene' in home ? home.scene : home.hold;
 
     return (
         <div className={styles['home-control']}>
@@ -113,9 +119,8 @@ const HomeControl = () => {
                                         max={100}
                                         value={dragging ?? Math.max(1, home.level ?? 50)}
                                         onChange={(event) => setDragging(Number(event.target.value))}
-                                        onPointerUp={sendLevel}
-                                        onPointerCancel={sendLevel}
-                                        onKeyUp={sendLevel}
+                                        ref={slider}
+                                        onPointerCancel={() => setDragging(null)}
                                         onKeyDown={(event) => event.stopPropagation()}
                                     />
                                 </label>
@@ -126,9 +131,9 @@ const HomeControl = () => {
                             {home.scenes.map(({ id, name, color }) => (
                                 <Button
                                     key={id}
-                                    className={classnames(styles['scene'], { [styles['selected']]: home.hold === id })}
-                                    aria-pressed={home.hold === id}
-                                    onClick={() => change({ scene: id }, { hold: home.auto ? id : null })}
+                                    className={classnames(styles['scene'], { [styles['selected']]: shown === id })}
+                                    aria-pressed={shown === id}
+                                    onClick={() => change({ scene: id }, { scene: id, hold: home.auto ? id : null })}
                                 >
                                     <span className={styles['swatch']} style={{ backgroundColor: color || SWATCHES[id] }} />
                                     <span>{name}</span>

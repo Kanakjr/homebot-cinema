@@ -10,7 +10,7 @@ The companion is a separate service (not in this repo) that drives the room ligh
 - Picks the target that is playing (then paused), sticky while it stays active; sends `np` on every change and
   `{"t":"np","state":"idle"}` when nothing plays. Commands accepted: pause, resume, seek {timeMs}, setVolume {volume}, next.
 - **Home panel** (`ui/HomeControl.js`, slot `playerControls`): the companion owns the logic. It sends
-  `{"t":"home", available, auto, hold, level, scenes}` on connect and on change (scenes carry their swatch
+  `{"t":"home", available, auto, hold, level, scene, scenes}` on connect and on change (scenes carry their swatch
   `color`); the plugin sends back `{"t":"home", auto}`, `{"t":"home", scene}` or `{"t":"home", level}` (dimmer,
   1-100, keeps the colour). The dimmer is hidden for a companion that sends no `level`. Routes `GET/POST /api/companion/home`, admin only. The button is hidden until a
   companion that sends `home` with `available: true` is connected.

@@ -36,6 +36,7 @@ function homeState(msg) {
         scenes,
         // brightness for the dimmer; a companion without one leaves it out and the panel hides the slider
         ...('level' in msg ? { level: Number.isFinite(msg.level) ? msg.level : null } : {}),
+        ...('scene' in msg ? { scene: scenes.some((s) => s.id === msg.scene) ? msg.scene : null } : {}),
     };
 }
 
