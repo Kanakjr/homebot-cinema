@@ -1,6 +1,6 @@
 # Plugin: metalfx
 
-Real-time Apple MetalFX AI 4K Spatial Super-Resolution for the HomeBot Cinema macOS native desktop app.
+On-device picture enhancement for the HomeBot Cinema native apps (macOS desktop and iPad).
 
 ## What it does
 - Detects macOS native desktop execution environment (`window.__TAURI__`, `window.chrome?.webview`, or `platform.shell`).
@@ -9,6 +9,15 @@ Real-time Apple MetalFX AI 4K Spatial Super-Resolution for the HomeBot Cinema ma
 - Interacts with the native macOS layer (`desktop/src-tauri/src/metal/` and `src/metalview.rs`) via Shell Protocol (`metalfx-set-upscale`, `metalfx-get-status`, and `metalfx-status-changed`).
 - Adds a **MetalFX 4K Upscaler** section to Settings (`slot settingsSections`) with hardware detection and benchmark statistics.
 - Exposes `GET /api/metalfx/status` for backend status and telemetry.
+
+## iPad app chain (SDR)
+The native side lives in `ipad/HomeBotCinema/Player/` (`MetalFXRenderer`, `UpscalePipeline`, `UpscaleShaders`):
+- 1280 px and smaller: Apple's low-latency AI scaler (iOS 26+, where the device supports the size) → bilinear to screen → sharpen + dither.
+- Larger: MetalFX spatial → sharpen + dither. HDR: MetalFX only, unchanged.
+- SDR is processed in a 16-bit surface with mpv `deband` on. Panel fields `ai_scale` and `sharpness` and the message
+  `metalfx-set-sharpness` are optional: the UI hides the control when the app does not report it.
+- `ipad/scripts/upscale-bench/main.swift` runs the same chain on still frames on a Mac. Do not put MetalFX or NIS after
+  the AI scaler: both scored worse against the 1080p originals.
 
 ## Layout
 | File | Role |

@@ -1,6 +1,6 @@
 // Copyright (C) 2017-2026 HomeBot Cinema
 /* global describe, it, expect */
-const { analyzeStream, formatPillTitle } = require('../ui/logic');
+const { analyzeStream, formatPillTitle, describeEngine, SHARPNESS_LEVELS } = require('../ui/logic');
 const ui = require('../ui');
 const { SLOTS } = require('../../../src/plugins/host');
 
@@ -62,6 +62,19 @@ describe('metalfx plugin: stream resolution analysis', () => {
     });
 });
 
+describe('metalfx plugin: engine description', () => {
+    it('names the AI scaler only when it actually ran', () => {
+        expect(describeEngine(true, 1.5).engine).toBe('AI scaler ×1.5');
+        expect(describeEngine(true, 0).engine).toBe('MetalFX');
+        expect(describeEngine(true, undefined).engine).toBe('MetalFX');
+        expect(describeEngine(false, 1.5).engine).toBe('Off');
+    });
+
+    it('offers sharpening off, light (the app default) and strong', () => {
+        expect(SHARPNESS_LEVELS.map((l) => l.value)).toEqual([0, 0.2, 0.6]);
+    });
+});
+
 describe('metalfx plugin: UI slots registration', () => {
     it('exports playerMenuItems, playerOverlays, and settingsSections slots recognized by host.js', () => {
         expect(SLOTS).toContain('playerMenuItems');
@@ -78,7 +91,7 @@ describe('metalfx plugin: UI slots registration', () => {
 
         expect(Array.isArray(ui.settingsSections)).toBe(true);
         expect(ui.settingsSections[0].id).toBe('metalfx');
-        expect(ui.settingsSections[0].label).toBe('MetalFX 4K Upscaler');
+        expect(ui.settingsSections[0].label).toBe('Picture Upscaler');
         expect(ui.settingsSections[0].Component).toBeDefined();
     });
 });

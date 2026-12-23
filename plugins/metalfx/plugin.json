@@ -1,7 +1,7 @@
 {
     "id": "metalfx",
-    "name": "MetalFX 4K AI Upscaler",
-    "description": "Real-time Apple MetalFX AI 4K Spatial Super-Resolution for the macOS native desktop app. Transforms 1080p and 720p streams into crisp 4K UHD locally on Apple Silicon GPU with zero server transcode load.",
+    "name": "Picture Upscaler",
+    "description": "On-device video enhancement for the native apps: Apple MetalFX upscaling, plus on the iPad an AI scaler for 720p and smaller and adjustable sharpening. No server transcoding.",
     "version": "1.0.0",
     "defaultEnabled": true
 }

@@ -13,13 +13,15 @@ const Settings = forwardRef((_props, ref) => {
 
     const isIpadApp = typeof window !== 'undefined' && window.cinemaNative && window.cinemaNative.platform === 'ipados';
     return (
-        <Section ref={ref} label={'MetalFX 4K Upscaler'}>
+        <Section ref={ref} label={'Picture Upscaler'}>
             <div className={styles['hint']}>
-                Real-time Apple MetalFX AI 4K Spatial Super-Resolution. Scales 1080p and 720p video cleanly
-                on your Apple Silicon {isIpadApp ? 'iPad' : 'Mac'} GPU with zero server transcode load and zero buffering.
+                Enhances video on your {isIpadApp ? 'iPad' : 'Mac'} while it plays, with no server transcoding.
+                {isIpadApp
+                    ? ' 720p and smaller go through Apple\u2019s video AI scaler; larger video uses MetalFX.'
+                    : ' Video is resized to the screen with Apple MetalFX.'}
             </div>
 
-            <Option label={'Real-time Apple MetalFX 4K AI Upscaling'}>
+            <Option label={'Enhance picture'}>
                 <Toggle
                     tabIndex={-1}
                     checked={active}

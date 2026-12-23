@@ -443,6 +443,10 @@ final class MPVEngine: PlayerEngine {
         syncMetalFXConfig()
     }
 
+    func setUpscaleSharpness(_ value: Float) {
+        metalFXRenderer?.setSharpness(value)
+    }
+
     func metalFXStatus() -> MetalFXStatus {
         stateLock.lock()
         let w = videoW
@@ -569,6 +573,14 @@ final class MPVEngine: PlayerEngine {
         let pan = panscan
         let hdr = isHDR
         stateLock.unlock()
+        // Smooth out colour banding before upscaling and sharpening make it more visible.
+        cmdQueue.async { [weak self] in
+            guard let self else { return }
+            self.stateLock.lock()
+            let mpv = self.handle
+            self.stateLock.unlock()
+            if let mpv { mpv_set_property_string(mpv, "deband", enabled ? "yes" : "no") }
+        }
         metalFXRenderer?.setConfig(enabled: enabled, videoW: w, videoH: h, aspect: aspect, panscan: pan, hdr: hdr)
     }
 

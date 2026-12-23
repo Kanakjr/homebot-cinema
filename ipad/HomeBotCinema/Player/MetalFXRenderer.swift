@@ -19,6 +19,9 @@ struct MetalFXStatus: Equatable {
     var metalfxActive: Bool = false
     var lastGpuTimeMs: Double = 0.0
     var hdrActive: Bool = false
+    /// Factor of Apple's AI scaler on the last frame; 0 when it did not run.
+    var aiScale: Double = 0.0
+    var sharpness: Double = 0.2
 
     var payload: [String: Any] {
         [
@@ -30,6 +33,8 @@ struct MetalFXStatus: Equatable {
             "metalfx_active": metalfxActive,
             "last_gpu_time_ms": lastGpuTimeMs,
             "hdr_active": hdrActive,
+            "ai_scale": aiScale,
+            "sharpness": sharpness,
         ]
     }
 }
@@ -152,6 +157,19 @@ final class MetalFXRenderer {
     private var scaledH: Int = 0
     private var scaledHDR: Bool = false
 
+    /// SDR enhancement chain (AI scaler for 720p and below, sharpen, dither). HDR keeps the plain MetalFX path.
+    private lazy var pipeline: UpscalePipeline? = {
+        let p = UpscalePipeline(device: device)
+        p?.onAIReady = { [weak self] in self?.scheduleRender() }
+        return p
+    }()
+    /// The GPU reads the shared IOSurface, so mpv must not draw into it until this has finished.
+    private var inFlight: MTLCommandBuffer?
+    private var sharpness: Float = 0.2
+    private var highDepthUnsupported = false
+    private var slowFrames = 0
+    private var aiTooSlowSize = ""
+
     private var scaler: MTLFXSpatialScaler?
     private var scalerInW: Int = 0
     private var scalerInH: Int = 0
@@ -263,6 +281,14 @@ final class MetalFXRenderer {
                 }
             }
         }
+        scheduleRender()
+    }
+
+    func setSharpness(_ value: Float) {
+        stateLock.lock()
+        sharpness = max(0, min(1, value))
+        status.sharpness = Double(sharpness)
+        stateLock.unlock()
         scheduleRender()
     }
 
@@ -412,6 +438,8 @@ final class MetalFXRenderer {
     }
 
     private func destroyInputSurface() {
+        inFlight?.waitUntilCompleted()
+        inFlight = nil
         if glFbo != 0 {
             var fbo = glFbo
             glDeleteFramebuffers(1, &fbo)
@@ -430,7 +458,8 @@ final class MetalFXRenderer {
         }
     }
 
-    private func ensureInputSurface(width: UInt32, height: UInt32, hdr: Bool) -> Bool {
+    private func ensureInputSurface(width: UInt32, height: UInt32, deep: Bool) -> Bool {
+        let hdr = deep // 16-bit float: always for HDR, and for SDR while enhancing so 10-bit sources survive
         if glFbo != 0 && inputW == width && inputH == height && inputHDR == hdr && cvMetalTex != nil {
             return true
         }
@@ -552,6 +581,9 @@ final class MetalFXRenderer {
         let pan = panscan
         let hdr = preferHDR
         let layerSize = cachedDrawableSize
+        let sharp = sharpness
+        let highDepthOK = !highDepthUnsupported
+        let tooSlow = aiTooSlowSize
         stateLock.unlock()
 
         if inBg && !(allowBackgroundRendering?() ?? false) {
@@ -566,7 +598,21 @@ final class MetalFXRenderer {
             ? (videoW, videoH)
             : (UInt32(outLayerW), UInt32(outLayerH))
 
-        guard ensureInputSurface(width: inW, height: inH, hdr: hdr) else {
+        let enhanceSDR = enabled && !hdr && pipeline != nil
+        let deep = hdr || (enhanceSDR && highDepthOK)
+
+        inFlight?.waitUntilCompleted()
+        inFlight = nil
+
+        guard ensureInputSurface(width: inW, height: inH, deep: deep) else {
+            if deep && !hdr {
+                print("[metalfx] no 16-bit SDR surface; using 8-bit")
+                stateLock.lock()
+                highDepthUnsupported = true
+                stateLock.unlock()
+                scheduleRender()
+                return
+            }
             if hdr {
                 // Gracefully drop to SDR 8-bit if device/GLES rejects RGBA16F FBO.
                 print("[metalfx] falling back permanently to 8-bit BGRA surface")
@@ -578,7 +624,12 @@ final class MetalFXRenderer {
             return
         }
 
-        let internalFmt = hdr ? Self.glRGBA16F : Self.glRGBA8
+        if deep && !hdr, let pb = pixelBuffer, let srgb = CGColorSpace(name: CGColorSpace.sRGB) {
+            // Picture in Picture reads this buffer with Core Image, which would otherwise take float data as linear.
+            CVBufferSetAttachment(pb, kCVImageBufferCGColorSpaceKey, srgb, .shouldPropagate)
+        }
+
+        let internalFmt = deep ? Self.glRGBA16F : Self.glRGBA8
         var fboSpec = mpv_opengl_fbo(
             fbo: Int32(glFbo),
             w: Int32(inW),
@@ -644,10 +695,11 @@ final class MetalFXRenderer {
             guard let cb = commandQueue.makeCommandBuffer() else { return }
 
             var metalfxActive = false
+            var stages = UpscaleStages()
             var reportOutW = UInt32(outW)
             var reportOutH = UInt32(outH)
 
-            if Int(inW) == outW && Int(inH) == outH && pan <= 0.001 && inputTex.pixelFormat == outTex.pixelFormat {
+            if !enhanceSDR && Int(inW) == outW && Int(inH) == outH && pan <= 0.001 && inputTex.pixelFormat == outTex.pixelFormat {
                 let blit = cb.makeBlitCommandEncoder()
                 blit?.copy(from: inputTex, to: outTex)
                 blit?.endEncoding()
@@ -690,7 +742,16 @@ final class MetalFXRenderer {
                     (layout.scaledW >= Int(inW) && layout.scaledH >= Int(inH)) &&
                     (layout.scaledW > Int(inW) || layout.scaledH > Int(inH))
 
-                if shouldUpscale {
+                if enhanceSDR, let pipeline {
+                    let size = "\(inW)x\(inH)"
+                    var options = UpscaleOptions(sharpness: sharp)
+                    let thermal = ProcessInfo.processInfo.thermalState
+                    options.ai = tooSlow != size && thermal != .serious && thermal != .critical
+                    stages = pipeline.encode(input: inputTex, output: targetTex, commandBuffer: cb, options: options)
+                    metalfxActive = true
+                    reportOutW = UInt32(layout.scaledW)
+                    reportOutH = UInt32(layout.scaledH)
+                } else if shouldUpscale {
                     if scaler == nil ||
                         scalerInW != Int(inW) || scalerInH != Int(inH) ||
                         scalerOutW != layout.scaledW || scalerOutH != layout.scaledH ||
@@ -745,6 +806,9 @@ final class MetalFXRenderer {
             }
 
             let activeFlag = metalfxActive
+            let aiScale = Double(stages.aiScale)
+            let size = "\(inW)x\(inH)"
+            let committed = CACurrentMediaTime()
             cb.addCompletedHandler { [weak self] buffer in
                 guard let self, buffer.status == .completed else { return }
                 let gpuMs = (buffer.gpuEndTime - buffer.gpuStartTime) * 1000.0
@@ -755,6 +819,16 @@ final class MetalFXRenderer {
                 self.status.outHeight = reportOutH
                 self.status.metalfxActive = activeFlag
                 self.status.hdrActive = hdr
+                self.status.aiScale = aiScale
+                // Wall time, because Neural Engine work need not show up in the GPU timestamps.
+                if aiScale > 0 {
+                    self.slowFrames = CACurrentMediaTime() - committed > 0.030 ? self.slowFrames + 1 : 0
+                    if self.slowFrames >= 48 {
+                        print("[upscale] AI scaler too slow at \(size); using MetalFX for this size")
+                        self.aiTooSlowSize = size
+                        self.slowFrames = 0
+                    }
+                }
                 if activeFlag && gpuMs > 0 {
                     self.status.lastGpuTimeMs = gpuMs
                 } else if !activeFlag {
@@ -765,6 +839,7 @@ final class MetalFXRenderer {
 
             cb.present(drawable)
             cb.commit()
+            inFlight = cb
             mpv_render_context_report_swap(ctx)
 
             if !loggedFirstFrame {

@@ -71,6 +71,7 @@ final class HybridPlayerEngine: NSObject, PlayerEngine, AVRoutePickerViewDelegat
     var isMetalFXEnabled: Bool { mpv.isMetalFXEnabled }
     func setMetalFXEnabled(_ enabled: Bool) { mpv.setMetalFXEnabled(enabled) }
     func metalFXStatus() -> MetalFXStatus { mpv.metalFXStatus() }
+    func setUpscaleSharpness(_ value: Float) { mpv.setUpscaleSharpness(value) }
 
     init(mpv: MPVEngine = MPVEngine(), av: AVEngine = AVEngine()) {
         self.mpv = mpv

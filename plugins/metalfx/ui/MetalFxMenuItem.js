@@ -17,7 +17,7 @@ const MetalFxMenuItem = ({ stream, Option, closeMenu }) => {
     if (!isNativeMac || !Option) return null;
 
     const state = streamAnalysis.isNative4K ? 'Native 4K' : active ? 'On' : 'Off';
-    return <Option icon={'maximize'} label={`4K AI upscaler · ${state}`} onClick={onClick} />;
+    return <Option icon={'maximize'} label={`Picture upscaler · ${state}`} onClick={onClick} />;
 };
 
 MetalFxMenuItem.propTypes = {

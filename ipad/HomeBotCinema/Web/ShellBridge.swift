@@ -262,6 +262,16 @@ final class ShellBridge: NSObject, WKScriptMessageHandler {
                 emit("metalfx-status-changed", arg: MetalFXStatus(metalfxSupported: metalFXSupported).payload)
             }
 
+        case "metalfx-set-sharpness":
+            let value = (args.first as? NSNumber)?.floatValue ?? Float(args.first as? String ?? "") ?? 0.2
+            if let hybrid = engine as? HybridPlayerEngine {
+                hybrid.setUpscaleSharpness(value)
+                emit("metalfx-status-changed", arg: hybrid.metalFXStatus().payload)
+            } else if let mpv = engine as? MPVEngine {
+                mpv.setUpscaleSharpness(value)
+                emit("metalfx-status-changed", arg: mpv.metalFXStatus().payload)
+            }
+
         case "metalfx-get-status":
             if let hybrid = engine as? HybridPlayerEngine {
                 emit("metalfx-status-changed", arg: hybrid.metalFXStatus().payload)

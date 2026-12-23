@@ -5,6 +5,7 @@ const React = require('react');
 const PropTypes = require('prop-types');
 const classnames = require('classnames');
 const { useMetalFx } = require('./useMetalFx');
+const { describeEngine, SHARPNESS_LEVELS } = require('./logic');
 const styles = require('./MetalFxStatsOverlay.less');
 
 const stop = (e) => {
@@ -29,6 +30,7 @@ const MetalFxStatsOverlay = ({ stream, controlsHidden, menusOpen }) => {
         menuOpen,
         closeMenu,
         telemetry,
+        setSharpness,
     } = useMetalFx(stream);
 
     const cardRef = React.useRef(null);
@@ -62,6 +64,8 @@ const MetalFxStatsOverlay = ({ stream, controlsHidden, menusOpen }) => {
         return null;
     }
 
+    const { engine, detail } = describeEngine(active, telemetry.aiScale);
+
     const onSwitchClick = (e) => {
         stop(e);
         toggle();
@@ -87,8 +91,8 @@ const MetalFxStatsOverlay = ({ stream, controlsHidden, menusOpen }) => {
                 {/* Header */}
                 <div className={styles['card-header']}>
                     <div className={styles['header-title-group']}>
-                        <div className={styles['chip-4k']}>4K AI</div>
-                        <span className={styles['title-text']}>Apple MetalFX Upscaler</span>
+                        <div className={styles['chip-4k']}>HD</div>
+                        <span className={styles['title-text']}>Picture Upscaler</span>
                         <span className={styles['chip-native']}>
                             {typeof window !== 'undefined' && window.cinemaNative && window.cinemaNative.platform === 'ipados'
                                 ? 'iPadOS Native'
@@ -108,11 +112,11 @@ const MetalFxStatsOverlay = ({ stream, controlsHidden, menusOpen }) => {
                 {/* Primary Toggle Switch */}
                 <div className={styles['toggle-card']} onClick={onSwitchClick}>
                     <div className={styles['toggle-text-area']}>
-                        <div className={styles['toggle-main-label']}>4K AI Super-Resolution</div>
+                        <div className={styles['toggle-main-label']}>Enhance picture</div>
                         <div className={styles['toggle-sub-label']}>
                             {active
-                                ? 'Apple Silicon GPU neural edge-preserving upscaling is active.'
-                                : 'Standard native playback. Original video plays directly without extra scaling.'}
+                                ? 'On. Turn off to compare with the plain picture.'
+                                : 'Off. The video plays without enhancement.'}
                         </div>
                     </div>
                     <div
@@ -126,10 +130,34 @@ const MetalFxStatsOverlay = ({ stream, controlsHidden, menusOpen }) => {
                     </div>
                 </div>
 
+                {active && telemetry.sharpness !== null && (
+                    <div className={styles['sharpness-row']}>
+                        <span>Sharpening</span>
+                        <div className={styles['sharpness-options']}>
+                            {SHARPNESS_LEVELS.map(({ label, value }) => (
+                                <button
+                                    key={label}
+                                    type="button"
+                                    aria-pressed={Math.abs(telemetry.sharpness - value) < 0.05}
+                                    className={classnames(styles['sharpness-btn'], {
+                                        [styles['selected']]: Math.abs(telemetry.sharpness - value) < 0.05,
+                                    })}
+                                    onClick={(e) => {
+                                        stop(e);
+                                        setSharpness(value);
+                                    }}
+                                >
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
                 {/* Live Diagnostics & Telemetry */}
                 <div className={styles['diagnostics-container']}>
                     <div className={styles['diagnostics-heading']}>
-                        <span>Live GPU Telemetry & Verification</span>
+                        <span>Live details</span>
                         <span className={styles['heading-tag']}>Real-Time</span>
                     </div>
 
@@ -150,19 +178,17 @@ const MetalFxStatsOverlay = ({ stream, controlsHidden, menusOpen }) => {
                                 {telemetry.outWidth} × {telemetry.outHeight}
                             </div>
                             <div className={styles['stat-footnote']}>
-                                {active
-                                    ? `${getFormatTier(telemetry.outWidth, telemetry.outHeight)} (MetalFX AI Upscaled)`
-                                    : 'Native Display Direct'}
+                                {active ? 'Size on screen' : 'Direct to screen'}
                             </div>
                         </div>
 
                         <div className={styles['stat-cell']}>
                             <div className={styles['stat-label']}>Upscaler Engine</div>
                             <div className={classnames(styles['stat-value'], styles['engine-accent'])}>
-                                {active ? 'MTLFXSpatialScaler' : 'libmpv Native Direct'}
+                                {engine}
                             </div>
                             <div className={styles['stat-footnote']}>
-                                {active ? 'Apple Silicon Neural' : 'Untouched Pipeline'}
+                                {detail}
                             </div>
                         </div>
 
@@ -189,8 +215,8 @@ const MetalFxStatsOverlay = ({ stream, controlsHidden, menusOpen }) => {
                     />
                     <span className={styles['status-caption']}>
                         {active
-                            ? `Status: Apple MetalFX AI Active (${getFormatTier(telemetry.inWidth, telemetry.inHeight)} → ${getFormatTier(telemetry.outWidth, telemetry.outHeight)} Neural Upscale)`
-                            : 'Status: Native Playback (MetalFX Bypassed, 100% Original File)'}
+                            ? `${engine}: ${telemetry.inWidth} × ${telemetry.inHeight} → ${telemetry.outWidth} × ${telemetry.outHeight}`
+                            : 'Enhancement off'}
                     </span>
                 </div>
             </div>

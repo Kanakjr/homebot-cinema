@@ -21,17 +21,32 @@ function analyzeStream(stream) {
     return { is1080p, is720p, isNative4K, canUpscale };
 }
 
+const SHARPNESS_LEVELS = [
+    { label: 'Off', value: 0 },
+    { label: 'Light', value: 0.2 },
+    { label: 'Strong', value: 0.6 },
+];
+
+/** What actually ran on the last frame, from the native status. */
+function describeEngine(active, aiScale) {
+    if (!active) return { engine: 'Off', detail: 'The video as it is in the file' };
+    if (aiScale > 0) return { engine: `AI scaler ×${aiScale}`, detail: 'Apple video AI, then resize to screen' };
+    return { engine: 'MetalFX', detail: 'Edge-aware resize to screen' };
+}
+
 function formatPillTitle(active, streamAnalysis) {
     if (streamAnalysis.isNative4K) {
-        return 'Stream is native 4K UHD. MetalFX upscaling is automatically bypassed.';
+        return 'Stream is native 4K UHD. Upscaling is automatically bypassed.';
     }
     if (active) {
-        return 'Apple MetalFX 4K AI Upscaling: ON (1080p -> 4K UHD Neural Upscale). Click to disable.';
+        return 'Picture upscaler: ON. Click to disable.';
     }
-    return 'Apple MetalFX 4K AI Upscaling: OFF. Click to enable 4K AI Upscaling.';
+    return 'Picture upscaler: OFF. Click to enable.';
 }
 
 module.exports = {
     analyzeStream,
     formatPillTitle,
+    describeEngine,
+    SHARPNESS_LEVELS,
 };

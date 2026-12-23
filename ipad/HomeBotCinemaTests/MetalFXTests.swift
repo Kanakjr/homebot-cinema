@@ -1,6 +1,8 @@
 import AVFoundation
 import CoreVideo
 import Libmpv
+import Metal
+import QuartzCore
 import XCTest
 @testable import HomeBotCinema
 
@@ -137,6 +139,40 @@ final class MetalFXTests: XCTestCase {
         try await verifyMPVRender(videoURL: videoURL, hwdec: "no", hdr: false, label: "sdr-sw")
     }
 
+    /// Times the whole chain on this device with 16-bit input, as the player feeds it.
+    func testUpscalePipelineSpeed() throws {
+        let device = try XCTUnwrap(MTLCreateSystemDefaultDevice())
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        let pipeline = try XCTUnwrap(UpscalePipeline(device: device), "shaders must compile")
+        func texture(_ w: Int, _ h: Int, _ format: MTLPixelFormat, _ usage: MTLTextureUsage) throws -> MTLTexture {
+            let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: w, height: h, mipmapped: false)
+            d.usage = usage
+            d.storageMode = .private
+            return try XCTUnwrap(device.makeTexture(descriptor: d))
+        }
+        let output = try texture(2388, 1344, .bgra8Unorm, [.shaderRead, .shaderWrite, .renderTarget])
+        for (w, h) in [(1280, 720), (854, 480), (1280, 534), (1920, 1080)] {
+            let input = try texture(w, h, .rgba16Float, [.shaderRead])
+            let aiAvailable = pipeline.waitForAI(width: w, height: h, targetWidth: 2388, targetHeight: 1344)
+            for (name, options) in [("ai", UpscaleOptions()), ("metalfx", UpscaleOptions(ai: false))] {
+                var times: [Double] = []
+                var stages = UpscaleStages()
+                for _ in 0..<90 {
+                    let cb = try XCTUnwrap(queue.makeCommandBuffer())
+                    let start = CACurrentMediaTime()
+                    stages = pipeline.encode(input: input, output: output, commandBuffer: cb, options: options)
+                    cb.commit()
+                    cb.waitUntilCompleted()
+                    times.append((CACurrentMediaTime() - start) * 1000)
+                    XCTAssertNil(cb.error)
+                }
+                times.sort()
+                print(String(format: "[upscale-bench] %dx%d %@ ai=x%.1f (available=%d) median=%.2fms p95=%.2fms",
+                             w, h, name, stages.aiScale, aiAvailable ? 1 : 0, times[45], times[85]))
+            }
+        }
+    }
+
     private func verifyMPVRender(videoURL: URL, hwdec: String, hdr: Bool, label: String) async throws {
         let view = await MainActor.run { () -> MetalFXRenderView in
             let v = MetalFXRenderView(frame: CGRect(x: 0, y: 0, width: 1194, height: 834))
@@ -148,6 +184,7 @@ final class MetalFXTests: XCTestCase {
             XCTFail("MetalFXRenderer init failed")
             return
         }
+        var surfaceFormat: OSType = 0
         var topRGB: (Double, Double, Double)?
         var botRGB: (Double, Double, Double)?
         renderer.onFramePixelBufferForTesting = { pb in
@@ -158,6 +195,7 @@ final class MetalFXTests: XCTestCase {
             let w = CVPixelBufferGetWidth(pb)
             let h = CVPixelBufferGetHeight(pb)
             let fmt = CVPixelBufferGetPixelFormatType(pb)
+            surfaceFormat = fmt
             if fmt == kCVPixelFormatType_64RGBAHalf {
                 let pt = base.advanced(by: (h / 4) * bpr + (w / 2) * 8).assumingMemoryBound(to: Float16.self)
                 let pb2 = base.advanced(by: (3 * h / 4) * bpr + (w / 2) * 8).assumingMemoryBound(to: Float16.self)
@@ -189,6 +227,8 @@ final class MetalFXTests: XCTestCase {
         _ = mpv_set_option_string(mpv, "hwdec", hwdec)
         _ = mpv_set_option_string(mpv, "ao", "null")
         _ = mpv_set_option_string(mpv, "idle", "yes")
+        _ = mpv_set_option_string(mpv, "loop-file", "inf")
+        _ = mpv_set_option_string(mpv, "deband", "yes")
         _ = mpv_set_option_string(mpv, "msg-level", "all=warn")
         XCTAssertGreaterThanOrEqual(mpv_initialize(mpv), 0)
         XCTAssertTrue(renderer.attach(mpv: mpv))
@@ -228,11 +268,14 @@ final class MetalFXTests: XCTestCase {
             }
         }
 
+        // 720p on an iPad-sized layer must go through Apple's AI scaler wherever the device has it.
+        let expectedAI = hdr ? nil : UpscalePipeline.aiScale(width: 1280, height: 720, targetWidth: 2388, targetHeight: 1344)
         var finalStatus = MetalFXStatus()
         for _ in 0..<40 {
             try await Task.sleep(nanoseconds: 100_000_000)
             finalStatus = renderer.currentStatus()
-            if topRGB != nil && botRGB != nil && finalStatus.metalfxActive && finalStatus.lastGpuTimeMs > 0 {
+            if topRGB != nil && botRGB != nil && finalStatus.metalfxActive && finalStatus.lastGpuTimeMs > 0
+                && (expectedAI == nil || finalStatus.aiScale > 0) {
                 break
             }
         }
@@ -251,6 +294,9 @@ final class MetalFXTests: XCTestCase {
             topRGB?.0 ?? -1, topRGB?.1 ?? -1, topRGB?.2 ?? -1,
             botRGB?.0 ?? -1, botRGB?.1 ?? -1, botRGB?.2 ?? -1
         ))
+        print("[metalfx-diag] \(label) aiExpected=\(expectedAI ?? 0) aiRan=\(finalStatus.aiScale) surface=\(surfaceFormat == kCVPixelFormatType_64RGBAHalf ? "16-bit" : "8-bit")")
+        XCTAssertEqual(finalStatus.aiScale, Double(expectedAI ?? 0), "\(label): AI scaler")
+        XCTAssertEqual(surfaceFormat, kCVPixelFormatType_64RGBAHalf, "\(label): surface should be 16-bit while enhancing")
         XCTAssertTrue(finalStatus.metalfxActive, "\(label): MetalFX should activate")
         let t = try XCTUnwrap(topRGB, "\(label): no frame")
         let b = try XCTUnwrap(botRGB, "\(label): no frame")
