@@ -35,10 +35,12 @@ function homeRoutes(ctx, bridge) {
         res.json(bridge.home || gone);
     });
     app.post('/api/companion/home', auth.requireAdmin, async (req, res) => {
-        const { auto, scene } = req.body || {};
+        const { auto, scene, level } = req.body || {};
         const known = bridge.home && bridge.home.scenes.some((s) => s.id === scene);
-        if (typeof auto !== 'boolean' && !known) return res.status(400).json({ error: 'auto or scene expected' });
-        const state = await bridge.setHome(typeof auto === 'boolean' ? { auto } : { scene });
+        const dim = Number.isInteger(level) && level >= 1 && level <= 100;
+        if (typeof auto !== 'boolean' && !known && !dim) return res.status(400).json({ error: 'auto, scene or level expected' });
+        const change = typeof auto === 'boolean' ? { auto } : known ? { scene } : { level };
+        const state = await bridge.setHome(change);
         if (!state) return res.status(503).json({ error: 'companion_unavailable' });
         res.json(state);
     });

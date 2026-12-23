@@ -44,7 +44,14 @@ function formatPillTitle(active, streamAnalysis) {
     return 'Picture upscaler: OFF. Click to enable.';
 }
 
+/** The control bar button: whether it reads as on, and what it says. 4K sources are never upscaled. */
+function upscalerButton(active, analysis) {
+    if (analysis && analysis.isNative4K) return { on: false, title: 'Picture upscaler · Native 4K' };
+    return { on: !!active, title: `Picture upscaler · ${active ? 'On' : 'Off'}` };
+}
+
 module.exports = {
+    upscalerButton,
     analyzeStream,
     formatPillTitle,
     describeEngine,

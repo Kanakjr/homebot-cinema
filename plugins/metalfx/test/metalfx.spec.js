@@ -1,6 +1,6 @@
 // Copyright (C) 2017-2026 HomeBot Cinema
 /* global describe, it, expect */
-const { analyzeStream, formatPillTitle, describeEngine, SHARPNESS_LEVELS } = require('../ui/logic');
+const { analyzeStream, formatPillTitle, describeEngine, upscalerButton, SHARPNESS_LEVELS } = require('../ui/logic');
 const ui = require('../ui');
 const { SLOTS } = require('../../../src/plugins/host');
 
@@ -75,29 +75,36 @@ describe('metalfx plugin: engine description', () => {
     });
 });
 
-describe('metalfx plugin: panel styles', () => {
-    // A missing rule is silent: CSS modules just give undefined and the control renders as bare text.
-    it('defines every class the panel uses', () => {
+describe('metalfx plugin: control bar button', () => {
+    it('reads as on only when the upscaler is on and has something to do', () => {
+        expect(upscalerButton(true, { isNative4K: false })).toEqual({ on: true, title: 'Picture upscaler · On' });
+        expect(upscalerButton(false, { isNative4K: false })).toEqual({ on: false, title: 'Picture upscaler · Off' });
+        expect(upscalerButton(true, { isNative4K: true })).toEqual({ on: false, title: 'Picture upscaler · Native 4K' });
+    });
+});
+
+// A missing rule is silent: CSS modules just give undefined and the control renders as bare text.
+describe('metalfx plugin: styles', () => {
+    it.each(['MetalFxStatsOverlay', 'MetalFxButton'])('%s.less defines every class it uses', (name) => {
         const fs = require('fs');
         const path = require('path');
         const read = (file) => fs.readFileSync(path.join(__dirname, '../ui', file), 'utf8');
-        const used = new Set([...read('MetalFxStatsOverlay.js').matchAll(/styles\['([^']+)'\]/g)].map((m) => m[1]));
-        const less = read('MetalFxStatsOverlay.less');
-        const missing = [...used].filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(less));
+        const used = new Set([...read(`${name}.js`).matchAll(/styles\['([^']+)'\]/g)].map((m) => m[1]));
+        const less = read(`${name}.less`);
+        const missing = [...used].filter((cls) => !new RegExp(`\\.${cls}(?![\\w-])`).test(less));
         expect(missing).toEqual([]);
     });
 });
 
 describe('metalfx plugin: UI slots registration', () => {
-    it('exports playerMenuItems, playerOverlays, and settingsSections slots recognized by host.js', () => {
-        expect(SLOTS).toContain('playerMenuItems');
+    it('exports playerControls, playerOverlays, and settingsSections slots recognized by host.js', () => {
+        expect(SLOTS).toContain('playerControls');
         expect(SLOTS).toContain('playerOverlays');
         expect(SLOTS).toContain('settingsSections');
 
-        expect(Array.isArray(ui.playerMenuItems)).toBe(true);
-        expect(ui.playerMenuItems[0].id).toBe('metalfx-item');
-        expect(ui.playerMenuItems[0].Component).toBeDefined();
-
+        expect(ui.playerControls[0].id).toBe('metalfx-button');
+        expect(ui.playerControls[0].Component).toBeDefined();
+        expect(ui.playerMenuItems).toBeUndefined();
         expect(Array.isArray(ui.playerOverlays)).toBe(true);
         expect(ui.playerOverlays[0].id).toBe('metalfx-stats');
         expect(ui.playerOverlays[0].Component).toBeDefined();

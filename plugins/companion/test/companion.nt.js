@@ -174,6 +174,18 @@ test('home panel: relays the switch and scenes, admin only, unavailable without 
     assert.equal((await (await admin.call({ auto: false })).json()).auto, false);
     assert.equal((await admin.call({ scene: 'disco' })).status, 400);
     assert.deepEqual(sent, [{ t: 'home', scene: 'red' }, { t: 'home', auto: false }]);
+    // a companion without a dimmer says no level, and none is sent to it
+    assert.equal('level' in (await (await admin.call()).json()), false);
+    await admin.call({ level: 40 });
+    assert.equal(sent.length, 2);
+
+    fromCompanion({ auto: true, hold: 'level', level: 30, scenes: [{ id: 'red', name: 'Red', color: '#e5383b' }, { id: 'x', name: 'X', color: 'url(y)' }] });
+    const dimmed = await (await admin.call()).json();
+    assert.deepEqual([dimmed.hold, dimmed.level], ['level', 30]);
+    assert.deepEqual(dimmed.scenes, [{ id: 'red', name: 'Red', color: '#e5383b' }, { id: 'x', name: 'X' }]);
+    assert.equal((await admin.call({ level: 0 })).status, 400);
+    assert.equal((await admin.call({ level: 40 })).status, 200);
+    assert.deepEqual(sent[2], { t: 'home', level: 40 });
 
     sock.emit('close');
     assert.equal((await (await admin.call()).json()).available, false);

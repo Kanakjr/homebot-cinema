@@ -184,6 +184,7 @@ final class MPVEngine: PlayerEngine {
     private var isHDR: Bool = false
     private var isDolbyVision: Bool = false
     private var panscan: Double = 0.0
+    private var keepAspect = true
     private var switchingBackend = false
     private var backendSwitchCount = 0
 
@@ -571,6 +572,7 @@ final class MPVEngine: PlayerEngine {
         let h = videoH
         let aspect = videoAspect
         let pan = panscan
+        let keep = keepAspect
         let hdr = isHDR
         stateLock.unlock()
         // Smooth out colour banding before upscaling and sharpening make it more visible.
@@ -585,7 +587,7 @@ final class MPVEngine: PlayerEngine {
             let fps = self.stringProp(mpv, "container-fps").flatMap(Double.init) ?? 0
             self.metalFXRenderer?.setFrameRate(fps)
         }
-        metalFXRenderer?.setConfig(enabled: enabled, videoW: w, videoH: h, aspect: aspect, panscan: pan, hdr: hdr)
+        metalFXRenderer?.setConfig(enabled: enabled, videoW: w, videoH: h, aspect: aspect, panscan: pan, keepAspect: keep, hdr: hdr)
     }
 
     static func isNative4K(width: UInt32, height: UInt32) -> Bool {
@@ -715,11 +717,14 @@ final class MPVEngine: PlayerEngine {
             panscan = max(0.0, min(1.0, n.doubleValue))
         }
         let stringVal = Self.toMPVString(effectiveValue)
+        if name == "keepaspect" {
+            keepAspect = stringVal != "no"
+        }
         if name == "pause" {
             isPaused = (value as? Bool) ?? (stringVal == "yes")
         }
         stateLock.unlock()
-        if name == "panscan" {
+        if name == "panscan" || name == "keepaspect" {
             syncMetalFXConfig()
         }
         withMPV { mpv in

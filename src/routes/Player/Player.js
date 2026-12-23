@@ -550,7 +550,7 @@ const Player = () => {
     const onTouchActivityCapture = React.useCallback((event) => {
         if (!isTouchMode()) return;
         const t = event.target;
-        if (t && typeof t.closest === 'function' && t.closest('[class*="control-bar-layer"], [class*="nav-bar-layer"], [class*="side-drawer-button-layer"]')) {
+        if (t && typeof t.closest === 'function' && t.closest('[class*="control-bar-layer"], [class*="nav-bar-layer"], [class*="side-drawer-button-layer"], [data-player-panel]')) {
             setImmersedDebounced.cancel();
             setImmersed(false);
             setTouchImmersedDebounced(true);
@@ -1243,6 +1243,9 @@ const Player = () => {
                 onToggleStatisticsMenu={toggleStatisticsMenu}
                 fullscreen={fullscreen}
                 onToggleFullscreen={toggleFullscreen}
+                videoScale={video.state.videoScale}
+                videoScaleLabel={VIDEO_SCALE_LABELS[video.state.videoScale || 'contain']}
+                onVideoScaleChanged={onVideoScaleChanged}
                 onPlayRequested={onPlayRequested}
                 onPauseRequested={onPauseRequested}
                 onNextVideoRequested={onNextVideoRequested}

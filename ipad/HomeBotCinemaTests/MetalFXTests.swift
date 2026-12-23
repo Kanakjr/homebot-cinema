@@ -124,6 +124,18 @@ final class MetalFXTests: XCTestCase {
         XCTAssertEqual(fill.dstY, 0)
     }
 
+    func testComputeLayoutStretchFillsTheScreen() {
+        let stretch = MetalFXRenderer.computeLayout(
+            inW: 1440, inH: 1080, outW: 2388, outH: 1668,
+            videoAspect: 4.0 / 3.0, panscan: 0.0, keepAspect: false
+        )
+        XCTAssertEqual(stretch.scaledW, 2388)
+        XCTAssertEqual(stretch.scaledH, 1668)
+        XCTAssertEqual(stretch.srcW, 2388)
+        XCTAssertEqual(stretch.dstX, 0)
+        XCTAssertEqual(stretch.dstY, 0)
+    }
+
     func testMetalFXLiveHDR10SurfaceAndMPV() async throws {
         try XCTSkipUnless(MetalFXRenderer.isDeviceSupported, "MetalFX not supported on this device")
         let videoURL = try makeTopRedBottomBlueVideo(width: 1280, height: 720, durationSeconds: 2, hdr10: true)

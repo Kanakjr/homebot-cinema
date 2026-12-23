@@ -79,6 +79,7 @@ const MetalFxStatsOverlay = ({ stream, controlsHidden, menusOpen }) => {
     return (
         <div
             ref={cardRef}
+            data-player-panel
             className={classnames(styles['metalfx-overlay-layer'], {
                 [styles['hidden']]: controlsHidden,
             })}

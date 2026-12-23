@@ -40,6 +40,20 @@ Skip10ForwardIcon.propTypes = {
     className: PropTypes.string,
 };
 
+// HomeBot: the iPad app always fills the screen, so its Full screen button is the aspect ratio button instead
+const isIpadApp = () => typeof window !== 'undefined' && window.cinemaNative?.platform === 'ipados';
+
+const AspectRatioIcon = ({ className }) => (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="2.5" y="5" width="19" height="14" rx="2" />
+        <path d="M6 11V8.5h3M18 13v2.5h-3" />
+    </svg>
+);
+
+AspectRatioIcon.propTypes = {
+    className: PropTypes.string,
+};
+
 const ControlBar = React.forwardRef(({
     className,
     paused,
@@ -57,6 +71,9 @@ const ControlBar = React.forwardRef(({
     statisticsAvailable,
     fullscreen,
     onToggleFullscreen,
+    videoScale,
+    videoScaleLabel,
+    onVideoScaleChanged,
     onPlayRequested,
     onPauseRequested,
     onNextVideoRequested,
@@ -330,20 +347,34 @@ const ControlBar = React.forwardRef(({
                             </Button>
                     }
                     {
-                        typeof onToggleFullscreen === 'function' ?
+                        isIpadApp() ?
                             <Button
-                                className={styles['control-bar-button']}
+                                className={classnames(styles['control-bar-button'], { 'disabled': !videoScale })}
                                 role="button"
-                                aria-label={fullscreen ? label('PLAYER_EXIT_FULLSCREEN', 'Exit full screen') : label('PLAYER_FULLSCREEN', 'Full screen')}
-                                title={`${fullscreen ? label('PLAYER_EXIT_FULLSCREEN', 'Exit full screen') : label('PLAYER_FULLSCREEN', 'Full screen')} (F)`}
+                                aria-label={label('PLAYER_ASPECT_RATIO', 'Aspect ratio')}
+                                title={`${label('PLAYER_ASPECT_RATIO', 'Aspect ratio')}${videoScaleLabel ? ` · ${videoScaleLabel}` : ''}`}
                                 tabIndex={-1}
-                                onClick={onToggleFullscreen}
+                                onClick={videoScale ? onVideoScaleChanged : undefined}
                             >
-                                <Icon className={styles['icon']} name={fullscreen ? 'minimize' : 'maximize'} />
+                                <AspectRatioIcon className={styles['icon']} />
                             </Button>
                             :
-                            null
+                            typeof onToggleFullscreen === 'function' ?
+                                <Button
+                                    className={styles['control-bar-button']}
+                                    role="button"
+                                    aria-label={fullscreen ? label('PLAYER_EXIT_FULLSCREEN', 'Exit full screen') : label('PLAYER_FULLSCREEN', 'Full screen')}
+                                    title={`${fullscreen ? label('PLAYER_EXIT_FULLSCREEN', 'Exit full screen') : label('PLAYER_FULLSCREEN', 'Full screen')} (F)`}
+                                    tabIndex={-1}
+                                    onClick={onToggleFullscreen}
+                                >
+                                    <Icon className={styles['icon']} name={fullscreen ? 'minimize' : 'maximize'} />
+                                </Button>
+                                :
+                                null
                     }
+                    {/* HomeBot: player controls slot (picture upscaler, home lights) */}
+                    <PluginSlot name={'playerControls'} stream={stream} />
                     <Button
                         className={classnames(styles['control-bar-button'], { 'disabled': !stream })}
                         role="button"
@@ -355,8 +386,6 @@ const ControlBar = React.forwardRef(({
                     >
                         <Icon className={styles['icon']} name={'more-horizontal'} />
                     </Button>
-                    {/* HomeBot: player controls slot (MetalFX 4K AI upscaler button, ...) */}
-                    <PluginSlot name={'playerControls'} stream={stream} />
                 </div>
             </div>
         </div>

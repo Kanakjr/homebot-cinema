@@ -17,17 +17,25 @@ const SEG_TYPES = new Set(['intro', 'recap', 'credits']);
 const MAX_SEGS = 4;
 const HOME_WAIT_MS = 2000;
 
+const isLevel = (v) => Number.isInteger(v) && v >= 1 && v <= 100;
+
 /** companion's "home" message -> what the player's Home panel is given */
 function homeState(msg) {
     const scenes = (Array.isArray(msg.scenes) ? msg.scenes : [])
         .filter((s) => s && typeof s.id === 'string' && typeof s.name === 'string')
-        .slice(0, 8)
-        .map((s) => ({ id: s.id.slice(0, 20), name: s.name.slice(0, 24) }));
+        .slice(0, 12)
+        .map((s) => ({
+            id: s.id.slice(0, 20),
+            name: s.name.slice(0, 24),
+            ...(/^#[0-9a-f]{6}$/i.test(s.color) ? { color: s.color } : {}),
+        }));
     return {
         available: msg.available === true && scenes.length > 0,
         auto: msg.auto === true,
-        hold: scenes.some((s) => s.id === msg.hold) ? msg.hold : null,
+        hold: msg.hold === 'level' || scenes.some((s) => s.id === msg.hold) ? msg.hold : null,
         scenes,
+        // brightness for the dimmer; a companion without one leaves it out and the panel hides the slider
+        ...('level' in msg ? { level: Number.isFinite(msg.level) ? msg.level : null } : {}),
     };
 }
 
@@ -149,12 +157,13 @@ function createBridge({ registry, connect, token, log = console, minBackoffMs = 
         }
     }
 
-    /** { auto: bool } or { scene: id }. Resolves with the companion's answer, or null if it cannot be asked. */
+    /** { auto: bool }, { scene: id } or { level: 1..100 }. Resolves with the companion's answer, or null if it cannot be asked. */
     function setHome(change) {
         if (!home || !home.available) return Promise.resolve(null);
         const msg = { t: 'home' };
         if (typeof change.auto === 'boolean') msg.auto = change.auto;
         else if (home.scenes.some((s) => s.id === change.scene)) msg.scene = change.scene;
+        else if (isLevel(change.level) && 'level' in home) msg.level = change.level;
         else return Promise.resolve(null);
         return new Promise((resolve) => {
             const timer = setTimeout(() => done(), HOME_WAIT_MS);

@@ -1,5 +1,5 @@
 // Copyright (C) 2017-2026 HomeBot Cinema
-// Plugin "companion": Home panel in the player (slot playerControls): the auto-dim switch and light scenes.
+// Plugin "companion": Home panel in the player (slot playerControls): auto-dim switch, dimmer and light scenes.
 // Admin only, and hidden unless the companion is connected and its room lights are set up.
 
 const React = require('react');
@@ -18,6 +18,8 @@ const HomeControl = () => {
     const [home, setHome] = React.useState(null);
     const [open, setOpen] = React.useState(false);
     const [failed, setFailed] = React.useState(false);
+    // the dimmer's position while a finger is on it; null shows what the lights are at
+    const [dragging, setDragging] = React.useState(null);
     // a slow poll answered after a tap must not put the old state back
     const version = React.useRef(0);
 
@@ -61,6 +63,13 @@ const HomeControl = () => {
             });
     }, [load]);
 
+    const sendLevel = (event) => {
+        const level = Number(event.target.value);
+        if (dragging === null) return;
+        setDragging(null);
+        change({ level }, { level, hold: home.auto ? 'level' : null });
+    };
+
     if (!home || !home.available) return null;
 
     return (
@@ -92,15 +101,36 @@ const HomeControl = () => {
                             <span className={classnames(styles['switch'], { [styles['on']]: home.auto })} />
                         </Button>
                         <div className={styles['status']}>{statusLine(home)}</div>
+                        {
+                            'level' in home ?
+                                <label className={styles['dimmer']}>
+                                    <span className={styles['dimmer-label']}>Brightness</span>
+                                    <span className={styles['dimmer-value']}>{dragging ?? home.level ?? 50}%</span>
+                                    <input
+                                        className={styles['slider']}
+                                        type={'range'}
+                                        min={1}
+                                        max={100}
+                                        value={dragging ?? Math.max(1, home.level ?? 50)}
+                                        onChange={(event) => setDragging(Number(event.target.value))}
+                                        onPointerUp={sendLevel}
+                                        onPointerCancel={sendLevel}
+                                        onKeyUp={sendLevel}
+                                        onKeyDown={(event) => event.stopPropagation()}
+                                    />
+                                </label>
+                                :
+                                null
+                        }
                         <div className={styles['scenes']}>
-                            {home.scenes.map(({ id, name }) => (
+                            {home.scenes.map(({ id, name, color }) => (
                                 <Button
                                     key={id}
                                     className={classnames(styles['scene'], { [styles['selected']]: home.hold === id })}
                                     aria-pressed={home.hold === id}
                                     onClick={() => change({ scene: id }, { hold: home.auto ? id : null })}
                                 >
-                                    <span className={styles['swatch']} style={{ backgroundColor: SWATCHES[id] }} />
+                                    <span className={styles['swatch']} style={{ backgroundColor: color || SWATCHES[id] }} />
                                     <span>{name}</span>
                                 </Button>
                             ))}

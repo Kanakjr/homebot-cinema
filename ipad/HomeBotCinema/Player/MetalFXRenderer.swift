@@ -192,6 +192,7 @@ final class MetalFXRenderer {
     private var videoHeight: UInt32 = 0
     private var videoAspect: Double = 0.0
     private var panscan: Double = 0.0
+    private var keepAspect = true
     private var cachedDrawableSize = CGSize(width: 2388, height: 1668)
     private var status = MetalFXStatus(metalfxSupported: MetalFXRenderer.isDeviceSupported)
     private var loggedFirstFrame = false
@@ -253,7 +254,7 @@ final class MetalFXRenderer {
         }
     }
 
-    func setConfig(enabled: Bool, videoW: UInt32, videoH: UInt32, aspect: Double, panscan: Double, hdr: Bool) {
+    func setConfig(enabled: Bool, videoW: UInt32, videoH: UInt32, aspect: Double, panscan: Double, keepAspect: Bool = true, hdr: Bool) {
         stateLock.lock()
         let effectiveHDR = hdr && !hdrSurfaceUnsupported
         let prevHDR = preferHDR
@@ -262,6 +263,7 @@ final class MetalFXRenderer {
         videoHeight = videoH
         videoAspect = aspect
         self.panscan = max(0.0, min(1.0, panscan))
+        self.keepAspect = keepAspect
         preferHDR = effectiveHDR
         if !enabled {
             status.metalfxActive = false
@@ -591,6 +593,7 @@ final class MetalFXRenderer {
         let videoH = videoHeight
         let aspect = videoAspect
         let pan = panscan
+        let keep = keepAspect
         let hdr = preferHDR
         let layerSize = cachedDrawableSize
         let sharp = sharpness
@@ -631,7 +634,7 @@ final class MetalFXRenderer {
                 stateLock.lock()
                 hdrSurfaceUnsupported = true
                 stateLock.unlock()
-                setConfig(enabled: enabled, videoW: videoW, videoH: videoH, aspect: aspect, panscan: pan, hdr: false)
+                setConfig(enabled: enabled, videoW: videoW, videoH: videoH, aspect: aspect, panscan: pan, keepAspect: keep, hdr: false)
             }
             return
         }
@@ -711,7 +714,7 @@ final class MetalFXRenderer {
             var reportOutW = UInt32(outW)
             var reportOutH = UInt32(outH)
 
-            if !enhanceSDR && Int(inW) == outW && Int(inH) == outH && pan <= 0.001 && inputTex.pixelFormat == outTex.pixelFormat {
+            if !enhanceSDR && keep && Int(inW) == outW && Int(inH) == outH && pan <= 0.001 && inputTex.pixelFormat == outTex.pixelFormat {
                 let blit = cb.makeBlitCommandEncoder()
                 blit?.copy(from: inputTex, to: outTex)
                 blit?.endEncoding()
@@ -719,7 +722,7 @@ final class MetalFXRenderer {
                 let layout = Self.computeLayout(
                     inW: Int(inW), inH: Int(inH),
                     outW: outW, outH: outH,
-                    videoAspect: aspect, panscan: pan
+                    videoAspect: aspect, panscan: pan, keepAspect: keep
                 )
                 let needsClear = layout.dstX > 0 || layout.dstY > 0 || layout.srcW < outW || layout.srcH < outH
                 if needsClear {
@@ -869,10 +872,19 @@ final class MetalFXRenderer {
         outW: Int,
         outH: Int,
         videoAspect: Double,
-        panscan: Double
+        panscan: Double,
+        keepAspect: Bool = true
     ) -> MetalFXLayout {
         let safeOutW = max(2, outW)
         let safeOutH = max(2, outH)
+        // Stretch: fill the screen and ignore the picture's shape
+        if !keepAspect {
+            return MetalFXLayout(
+                scaledW: safeOutW, scaledH: safeOutH,
+                srcX: 0, srcY: 0, srcW: safeOutW, srcH: safeOutH,
+                dstX: 0, dstY: 0
+            )
+        }
         let layerAspect = Double(safeOutW) / Double(safeOutH)
         let aspect = videoAspect > 0 ? videoAspect : (inH > 0 ? Double(inW) / Double(inH) : layerAspect)
 

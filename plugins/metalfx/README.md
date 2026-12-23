@@ -45,7 +45,7 @@ flowchart TD
    - Preserves cinematic aspect ratios (16:9, 2.40:1 scope, 4:3) with centered aspect-fit rendering and pure black letterbox/pillarbox bars.
 
 3. **More-menu entry**:
-   - A "4K AI upscaler · On/Off" row in the player's More menu (`playerMenuItems` plugin slot). The bar itself stays free of a chip.
+   - A button in the player's control bar (`playerControls` plugin slot): a dot and full white when on, dimmed when off.
 
 4. **Live Verification & Telemetry Panel**:
    - Choosing the More-menu entry toggles a glassmorphic verification panel directly above the control bar.
@@ -68,10 +68,10 @@ plugins/metalfx/
 ├── server/
 │   └── index.js                # Server routes (/api/metalfx/status)
 ├── ui/
-│   ├── index.js                # Slot exports (playerMenuItems, playerOverlays, settingsSections)
+│   ├── index.js                # Slot exports (playerControls, playerOverlays, settingsSections)
 │   ├── logic.js                # Stream analysis & 4K detection logic
 │   ├── useMetalFx.js           # State, click-outside handling, and native IPC hook
-│   ├── MetalFxMenuItem.js      # More-menu entry (playerMenuItems slot)
+│   ├── MetalFxButton.js        # Control bar button (playerControls slot)
 │   ├── MetalFxStatsOverlay.js  # Telemetry & interactive toggle panel (playerOverlays slot)
 │   ├── MetalFxStatsOverlay.less# Glassmorphic overlay styling
 │   ├── Settings.js             # Settings section panel (settingsSections slot)

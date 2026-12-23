@@ -38,6 +38,24 @@ function setMenuOpenGlobal(val) {
     });
 }
 
+// On or off, shared too: the control bar button must change when the panel's switch does
+let s_active = null;
+const s_activeListeners = new Set();
+function readActive() {
+    if (s_active !== null) return s_active;
+    try {
+        s_active = localStorage.getItem('cinema_metalfx_enabled') === 'true';
+    } catch (e) {
+        void e;
+        s_active = false;
+    }
+    return s_active;
+}
+function setActiveGlobal(val) {
+    s_active = !!val;
+    s_activeListeners.forEach((fn) => fn(s_active));
+}
+
 function useMetalFx(stream) {
     const platform = usePlatform();
     const isNativeMac = useMemo(() => {
@@ -51,16 +69,12 @@ function useMetalFx(stream) {
         );
     }, [platform]);
 
-    const [active, setActive] = useState(() => {
-        if (typeof window === 'undefined') return false;
-        try {
-            const saved = localStorage.getItem('cinema_metalfx_enabled');
-            return saved !== null ? saved === 'true' : false;
-        } catch (e) {
-            void e;
-            return false;
-        }
-    });
+    const [active, setActive] = useState(readActive);
+    useEffect(() => {
+        s_activeListeners.add(setActive);
+        setActive(readActive());
+        return () => { s_activeListeners.delete(setActive); };
+    }, []);
 
     const [menuOpen, setMenuOpen] = useState(s_menuOpen);
     useEffect(() => {
@@ -113,7 +127,7 @@ function useMetalFx(stream) {
         if (!platform?.shell?.on) return;
         const onGpuChanged = (data) => {
             if (data && typeof data.enabled === 'boolean') {
-                setActive(data.enabled);
+                setActiveGlobal(data.enabled);
             }
         };
         const onStatusChanged = (status) => {
@@ -144,7 +158,7 @@ function useMetalFx(stream) {
 
     const toggle = useCallback((forced) => {
         const next = typeof forced === 'boolean' ? forced : !active;
-        setActive(next);
+        setActiveGlobal(next);
         try {
             localStorage.setItem('cinema_metalfx_enabled', next ? 'true' : 'false');
         } catch (e) {

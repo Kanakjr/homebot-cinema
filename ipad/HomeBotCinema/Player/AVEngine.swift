@@ -63,6 +63,12 @@ protocol AVPlayerBacking: AnyObject {
     func selectAudio(id: Int?)
     func selectSub(id: Int?)
     func togglePiP()
+    /// Aspect ratio button: fit, crop or stretch.
+    func setVideoGravity(_ gravity: AVLayerVideoGravity)
+}
+
+extension AVPlayerBacking {
+    func setVideoGravity(_ gravity: AVLayerVideoGravity) {}
 }
 
 /// `PlayerEngine` backed by `AVPlayer` + `AVPlayerLayer`, emulating the mpv properties the web player expects (section 6.5).
@@ -90,6 +96,8 @@ final class AVEngine: PlayerEngine {
     private var isWaitingState = false
     private var isSeekingState = false
     private var isEOF = false
+    private var keepAspect = true
+    private var panscan = 0.0
     private var currentSpeed: Double = 1.0
     private var currentVolume: Double = 100.0
     private var isMutedState = false
@@ -317,6 +325,17 @@ final class AVEngine: PlayerEngine {
                     self.subtitleOverlay.update(time: clamped)
                 }
             }
+
+        case "keepaspect", "panscan":
+            lock.lock()
+            if name == "keepaspect" {
+                keepAspect = ShellBridge.parseBool(value)
+            } else {
+                panscan = SubtitleStyle.doubleValue(value) ?? 0
+            }
+            let gravity: AVLayerVideoGravity = !keepAspect ? .resize : panscan > 0.5 ? .resizeAspectFill : .resizeAspect
+            lock.unlock()
+            backing.setVideoGravity(gravity)
 
         case "speed":
             guard let rate = SubtitleStyle.doubleValue(value), rate.isFinite, rate > 0 else { return }
@@ -628,6 +647,12 @@ private final class AVPlayerLayerHostView: UIView {
 
 final class SystemAVPlayerBacking: NSObject, AVPlayerBacking, AVPictureInPictureControllerDelegate {
     var view: UIView { hostView }
+
+    func setVideoGravity(_ gravity: AVLayerVideoGravity) {
+        DispatchQueue.main.async { [weak self] in
+            (self?.hostView.layer as? AVPlayerLayer)?.videoGravity = gravity
+        }
+    }
     var onEvent: ((AVBackingEvent) -> Void)?
 
     private let hostView = AVPlayerLayerHostView()
