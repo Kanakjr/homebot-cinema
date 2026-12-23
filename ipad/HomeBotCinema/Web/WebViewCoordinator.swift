@@ -12,7 +12,7 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         super.init()
     }
 
-    private func isAllowedInApp(_ url: URL) -> Bool {
+    static func isAllowedInApp(_ url: URL, config serverConfig: ServerConfig) -> Bool {
         guard let scheme = url.scheme?.lowercased() else { return false }
         if scheme == "about" || scheme == "data" || scheme == "blob" { return true }
         guard scheme == "http" || scheme == "https" else { return false }
@@ -21,8 +21,18 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
             return true
         }
         // Cloudflare Access may redirect through identity providers (Google, GitHub, Apple, etc.) during sign-in.
-        // Main-frame redirects during authentication stay in the web view; explicit external links open in SFSafariViewController.
         return false
+    }
+
+    /// Whether a link belongs in Safari instead of the app's web view.
+    ///
+    /// Only links tapped on the server's own pages do. Anywhere else the person is in the middle of signing in
+    /// (Cloudflare Access, then Google or another provider), and those taps must stay here: Safari keeps its own
+    /// cookies, so a sign-in finished there never reaches the app.
+    static func opensInSafari(_ url: URL, from page: URL?, config: ServerConfig) -> Bool {
+        guard url.scheme == "http" || url.scheme == "https", !isAllowedInApp(url, config: config) else { return false }
+        guard let page, config.allowsOrigin(of: page), !page.path.hasPrefix("/cdn-cgi/access/") else { return false }
+        return true
     }
 
     func webView(
@@ -34,27 +44,25 @@ final class WebViewCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
             decisionHandler(.allow)
             return
         }
-        // Target="_blank" links to external hosts open in SFSafariViewController.
+        let external = Self.opensInSafari(url, from: webView.url, config: serverConfig)
+        // Target="_blank": external links from our own pages go to Safari, everything else loads here.
         if navigationAction.targetFrame == nil {
-            if isAllowedInApp(url) {
-                webView.load(navigationAction.request)
-            } else if url.scheme == "https" || url.scheme == "http" {
+            if external {
                 presentExternal(url, from: webView)
+            } else if url.scheme == "https" || url.scheme == "http" {
+                webView.load(navigationAction.request)
             }
             decisionHandler(.cancel)
             return
         }
         if navigationAction.targetFrame?.isMainFrame == true {
-            if url.scheme == "http" || url.scheme == "https" {
-                // Allow explicit linkActivated external hosts in Safari; allow auth redirects inside WKWebView.
-                if navigationAction.navigationType == .linkActivated && !isAllowedInApp(url) {
-                    presentExternal(url, from: webView)
-                    decisionHandler(.cancel)
-                    return
-                }
-                if isAllowedInApp(url) {
-                    lastURL = url
-                }
+            if navigationAction.navigationType == .linkActivated && external {
+                presentExternal(url, from: webView)
+                decisionHandler(.cancel)
+                return
+            }
+            if Self.isAllowedInApp(url, config: serverConfig) {
+                lastURL = url
             }
         }
         decisionHandler(.allow)

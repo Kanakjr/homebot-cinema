@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreVideo
+import CoreImage
 import Libmpv
 import Metal
 import QuartzCore
@@ -218,6 +219,87 @@ final class MetalFXTests: XCTestCase {
                 }
             }
         }
+        // only the folder this test reads; never anything else in Documents
+        try FileManager.default.removeItem(at: folder)
+    }
+
+    func testSlowFrameLimitFollowsFrameRate() {
+        XCTAssertEqual(MetalFXRenderer.slowFrameLimit(fps: 0), 0.030)
+        XCTAssertEqual(MetalFXRenderer.slowFrameLimit(fps: 24), 0.030)
+        XCTAssertEqual(MetalFXRenderer.slowFrameLimit(fps: 60), 0.015, accuracy: 0.0001)
+    }
+
+    /// Mid grey must keep its brightness in the 16-bit surface and after the Core Image copy Picture in Picture
+    /// makes, and mpv's deband must actually change a banded gradient under OpenGL ES.
+    func testSDRSurfaceBrightnessAndDeband() async throws {
+        try XCTSkipUnless(MetalFXRenderer.isDeviceSupported, "MetalFX not supported on this device")
+        // left half flat mid grey, right half a shallow dark ramp that quantises into bands
+        let url = try makeTopRedBottomBlueVideo(width: 1280, height: 720, durationSeconds: 2) { x, _ in
+            let v = x < 640 ? UInt8(128) : UInt8(24 + (x - 640) / 80)
+            return (v, v, v)
+        }
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        func snapshot(deband: Bool) async throws -> (surface: Float, pip: Int, ramp: [Float16]) {
+            let view = await MainActor.run { MetalFXRenderView(frame: CGRect(x: 0, y: 0, width: 1194, height: 834)) }
+            let renderer = try XCTUnwrap(MetalFXRenderer(renderView: view))
+            renderer.setConfig(enabled: true, videoW: 1280, videoH: 720, aspect: 16.0 / 9.0, panscan: 0, hdr: false)
+            let lock = NSLock()
+            var result: (Float, Int, [Float16])?
+            let context = CIContext()
+            renderer.onFramePixelBufferForTesting = { pb in
+                guard CVPixelBufferGetPixelFormatType(pb) == kCVPixelFormatType_64RGBAHalf else { return }
+                CVPixelBufferLockBaseAddress(pb, .readOnly)
+                let row = CVPixelBufferGetBaseAddress(pb)!.advanced(by: 360 * CVPixelBufferGetBytesPerRow(pb))
+                    .assumingMemoryBound(to: Float16.self)
+                let grey = Float(row[320 * 4])
+                let ramp = (700..<1220).map { row[$0 * 4] }
+                CVPixelBufferUnlockBaseAddress(pb, .readOnly)
+
+                var copy: CVPixelBuffer?
+                CVPixelBufferCreate(nil, 1280, 720, kCVPixelFormatType_32BGRA,
+                                    [kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary, &copy)
+                context.render(CIImage(cvPixelBuffer: pb), to: copy!, bounds: CGRect(x: 0, y: 0, width: 1280, height: 720),
+                               colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+                CVPixelBufferLockBaseAddress(copy!, .readOnly)
+                let bytes = CVPixelBufferGetBaseAddress(copy!)!.advanced(by: 360 * CVPixelBufferGetBytesPerRow(copy!))
+                    .assumingMemoryBound(to: UInt8.self)
+                let pip = Int(bytes[320 * 4])
+                CVPixelBufferUnlockBaseAddress(copy!, .readOnly)
+                if grey > 0.1 { lock.lock(); result = (grey, pip, ramp); lock.unlock() }
+            }
+            let mpv = try XCTUnwrap(mpv_create())
+            for (k, v) in [("vo", "libmpv"), ("hwdec", "videotoolbox-copy"), ("ao", "null"), ("idle", "yes"),
+                           ("pause", "yes"), ("deband", deband ? "yes" : "no"), ("msg-level", "all=warn")] {
+                _ = mpv_set_option_string(mpv, k, v)
+            }
+            XCTAssertGreaterThanOrEqual(mpv_initialize(mpv), 0)
+            XCTAssertTrue(renderer.attach(mpv: mpv))
+            defer {
+                renderer.detach()
+                mpv_terminate_destroy(mpv)
+            }
+            var args: [UnsafeMutablePointer<CChar>?] = [strdup("loadfile"), strdup(url.path), nil]
+            _ = args.withUnsafeMutableBufferPointer { buf in
+                buf.baseAddress!.withMemoryRebound(to: UnsafePointer<CChar>?.self, capacity: buf.count) {
+                    mpv_command(mpv, $0)
+                }
+            }
+            args.forEach { if let p = $0 { free(p) } }
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            lock.lock()
+            defer { lock.unlock() }
+            let r = try XCTUnwrap(result, "no 16-bit frame")
+            return (r.0, r.1, r.2)
+        }
+
+        let plain = try await snapshot(deband: false)
+        let debanded = try await snapshot(deband: true)
+        let changed = zip(plain.ramp, debanded.ramp).filter { abs($0 - $1) > 0.0005 }.count
+        print("[sdr-check] grey surface=\(plain.surface) pip=\(plain.pip) debandChanged=\(changed)/\(plain.ramp.count)")
+        XCTAssertEqual(plain.surface, 0.502, accuracy: 0.02)
+        XCTAssertEqual(Double(plain.pip), 128, accuracy: 4)
+        XCTAssertGreaterThan(changed, 20, "deband had no effect")
     }
 
     /// Times the whole chain on this device with 16-bit input, as the player feeds it.
@@ -387,7 +469,7 @@ final class MetalFXTests: XCTestCase {
         XCTAssertLessThan(b.0, 0.2, "\(label): bot should not be red, got \(b)")
     }
 
-    private func makeTopRedBottomBlueVideo(width: Int, height: Int, durationSeconds: Int, hdr10: Bool = false) throws -> URL {
+    private func makeTopRedBottomBlueVideo(width: Int, height: Int, durationSeconds: Int, hdr10: Bool = false, color: ((Int, Int) -> (r: UInt8, g: UInt8, b: UInt8))? = nil) throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("metalfx-test-\(UUID().uuidString).mp4")
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -436,9 +518,10 @@ final class MetalFXTests: XCTestCase {
                 let g: UInt8 = 0
                 let r: UInt8 = isTop ? 255 : 0
                 for x in 0..<width {
-                    row[x * 4 + 0] = b
-                    row[x * 4 + 1] = g
-                    row[x * 4 + 2] = r
+                    let c = color?(x, y)
+                    row[x * 4 + 0] = c?.b ?? b
+                    row[x * 4 + 1] = c?.g ?? g
+                    row[x * 4 + 2] = c?.r ?? r
                     row[x * 4 + 3] = 255
                 }
             }

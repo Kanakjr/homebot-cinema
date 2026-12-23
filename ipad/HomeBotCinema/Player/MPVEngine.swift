@@ -579,7 +579,11 @@ final class MPVEngine: PlayerEngine {
             self.stateLock.lock()
             let mpv = self.handle
             self.stateLock.unlock()
-            if let mpv { mpv_set_property_string(mpv, "deband", enabled ? "yes" : "no") }
+            guard let mpv else { return }
+            // SDR only: HDR playback is left exactly as it was.
+            mpv_set_property_string(mpv, "deband", enabled && !hdr ? "yes" : "no")
+            let fps = self.stringProp(mpv, "container-fps").flatMap(Double.init) ?? 0
+            self.metalFXRenderer?.setFrameRate(fps)
         }
         metalFXRenderer?.setConfig(enabled: enabled, videoW: w, videoH: h, aspect: aspect, panscan: pan, hdr: hdr)
     }

@@ -169,6 +169,7 @@ final class MetalFXRenderer {
     private var highDepthUnsupported = false
     private var slowFrames = 0
     private var aiTooSlowSize = ""
+    private var slowLimit = 0.030
 
     private var scaler: MTLFXSpatialScaler?
     private var scalerInW: Int = 0
@@ -282,6 +283,17 @@ final class MetalFXRenderer {
             }
         }
         scheduleRender()
+    }
+
+    /// The AI scaler has to finish within one video frame, so the "too slow" limit follows the frame rate.
+    func setFrameRate(_ fps: Double) {
+        stateLock.lock()
+        slowLimit = Self.slowFrameLimit(fps: fps)
+        stateLock.unlock()
+    }
+
+    static func slowFrameLimit(fps: Double) -> Double {
+        fps > 0 ? min(0.030, 0.9 / fps) : 0.030
     }
 
     func setSharpness(_ value: Float) {
@@ -822,7 +834,7 @@ final class MetalFXRenderer {
                 self.status.aiScale = aiScale
                 // Wall time, because Neural Engine work need not show up in the GPU timestamps.
                 if aiScale > 0 {
-                    self.slowFrames = CACurrentMediaTime() - committed > 0.030 ? self.slowFrames + 1 : 0
+                    self.slowFrames = CACurrentMediaTime() - committed > self.slowLimit ? self.slowFrames + 1 : 0
                     if self.slowFrames >= 48 {
                         print("[upscale] AI scaler too slow at \(size); using MetalFX for this size")
                         self.aiTooSlowSize = size
