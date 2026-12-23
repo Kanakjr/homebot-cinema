@@ -12,9 +12,10 @@ Do these **in this order**: the interface's static files rely on Access, so the 
    the same emails (or fewer).
 2. In that application turn **Managed OAuth** on and allow these redirect URIs:
    - `https://claude.ai/api/mcp/auth_callback` (Claude on the web, desktop and phone)
-   - the callback address Gemini shows when you add the connector (one per Google account)
+   - Gemini's callback addresses, which you only see once you try to connect: [Connecting the Gemini app](#connecting-the-gemini-app)
    - loopback / localhost clients only if a command-line tool on a computer should connect
-3. Copy the application's AUD tag. Token lifetime 15 minutes and grant session 2 weeks are sensible.
+3. Copy the application's AUD tag. Token lifetime 15 minutes and grant session 2 weeks are sensible (assistants ask you
+   to sign in again when the grant session ends).
 4. **Tunnel:** route the hostname to the app. Where your tooling allows it, limit the rule to the path `^/api/mcp$` and
    answer `http_status:404` for the rest (the app already refuses that AUD's tokens on every other path).
 
@@ -37,9 +38,38 @@ In the app: Settings, **AI assistants**, *Link this profile*. Then switch on dow
 ## 4. Connect the assistant
 
 - **Claude:** Customize, Connectors, Add custom connector, the `MCP_URL`, then sign in.
-- **Gemini app:** add a custom connector with the same URL (availability depends on your account and country).
+- **Gemini app:** add a custom connector with the same URL (availability depends on your account and country); the first
+  attempt is refused until you [allow its address](#connecting-the-gemini-app).
 - **Gemini CLI:** in `~/.gemini/settings.json`: `{ "mcpServers": { "cinema": { "httpUrl": "<MCP_URL>" } } }`, then `/mcp auth cinema`.
 - **Claude Code:** `claude mcp add --transport http cinema <MCP_URL>`, then `/mcp` to sign in.
+
+The two command-line tools also need the loopback / localhost option from section 1.
+
+### Connecting the Gemini app
+
+Gemini's callback address is specific to the Google account, so it can only be allowed after you have seen it.
+
+1. In Gemini, add a custom connector with your `MCP_URL`. It fails with *The Google redirect URL was rejected by the
+   server* and asks for a client ID and secret. You need neither.
+2. Press **Copy redirect URI** in that window. It looks like
+   `https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-<id>`.
+3. In the Access application, add that id to Managed OAuth's allowed redirect URIs in each host and path form
+   [Google lists](https://developers.google.com/connected-apps/mcp/oauth), keeping the addresses already there:
+
+   ```
+   https://oauth-redirect.googleusercontent.com/r/user_bound_custom-mcp-<id>
+   https://oauth-redirect.googleusercontent.com/a/user_bound_custom-mcp-<id>
+   https://oauth-redirect-sandbox.googleusercontent.com/r/user_bound_custom-mcp-<id>
+   https://oauth-redirect-sandbox.googleusercontent.com/a/user_bound_custom-mcp-<id>
+   https://oauth-redirect-test.googleusercontent.com/r/user_bound_custom-mcp-<id>
+   https://oauth-redirect-test.googleusercontent.com/a/user_bound_custom-mcp-<id>
+   ```
+
+4. Connect again, leaving Client ID and Client secret blank, and sign in.
+
+Add these exact addresses, not Google's `/*` patterns: a pattern lets any app that signs in through Google register, and
+one mistaken approval would give it the tools. Another person's Gemini has a different id, so repeat the steps for them. If
+a connector you removed and added again is refused, copy the address again.
 
 Keep the write tools (`add_to_library`, `download_title`, `follow_show`) on "ask first".
 

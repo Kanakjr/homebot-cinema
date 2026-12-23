@@ -1,7 +1,7 @@
 # MCP plugin (plan)
 
-> **Status (2026-12-23):** the sync fix (6.1) is live. The plugin and core changes (4, 6) are built and tested on a branch:
-> not deployed, no public hostname, and no real assistant has signed in yet. Sign-in (3) is still unproven.
+> **Status (2026-12-23):** live. The sync fix (6.1), the plugin and the core changes (4, 6) are deployed behind their own
+> hostname, and Claude and Gemini have both connected. No real download or follow has been run through an assistant.
 > **Goal:** talk to Claude, Gemini or another assistant about titles, save them, **download them** to the server and follow
 > shows, signed in through the same Cloudflare Access that protects the app.
 
@@ -269,7 +269,7 @@ Routes: `GET`, `PUT` and `DELETE /api/mcp/link`, on the normal hostname only. Ev
 Each is small and testable alone. The only upstream file touched is `http_server.js`; update its row in
 `docs/upstream-touchpoints.md`.
 
-**6.1 Library sync merges instead of overwriting. Done, not deployed yet.** `mergeLibrary` in `server/profile_library.js` is
+**6.1 Library sync merges instead of overwriting. Done and live.** `mergeLibrary` in `server/profile_library.js` is
 used by `POST /api/sync/library` and by the browser at start (`src/common/ssoManager.js`), so both apply the same rules:
 
 - Every copy, stored and incoming, from both blobs goes into one map by title id. The newer `_mtime` wins; on a tie the
