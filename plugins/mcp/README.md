@@ -36,7 +36,8 @@ Switch the plugin on in Admin, Plugins (or `data/plugins.json`) and restart.
 
 In the app: Settings, **AI assistants**, *Link this profile*. Then switch on downloading or following if wanted.
 
-*Let it see what you watch* (off by default) allows `continue_watching`, `upcoming_episodes` and `watch_history`. What they
+*Let it see what you watch* (off by default) allows `continue_watching`, `upcoming_episodes` and `watch_history`.
+`continue_watching` also lists a show you finished an episode of once a newer one airs. What they
 return goes to the assistant's company as part of the chat. History is what the app's play log kept (30 s of real watching or
 more, `nowplaying` plugin) together with the synced library, so it also works without that plugin, with less detail. Titles
 only saved and Locked folder playback are not in it.

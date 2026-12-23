@@ -150,3 +150,57 @@ test('continueWatching picks the started titles itself, newest first, with names
     assert.equal((await upnext.continueWatching(1, { limit: 1 })).length, 1);
     assert.deepEqual(await upnext.continueWatching(2), []);
 });
+
+// E1 and E2 are long out, E3 aired three days ago, E4 has not aired
+const weekly = (id) => ({ id, videos: [40, 30, 3, -3].map((days, i) => ({ id: `${id}:1:${i + 1}`, season: 1, episode: i + 1, released: iso(NOW - days * DAY) })) });
+
+async function withShows(run) {
+    const db = openDb(':memory:', ':memory:');
+    db.raw.prepare('INSERT INTO profiles (id, name, created_at) VALUES (1, \'P\', \'x\')').run();
+    const show = (id, episode, state = {}, extra = {}) => ({ _id: id, type: 'series', name: `Show ${id}`, _mtime: iso(NOW - 8 * DAY), state: { video_id: `${id}:1:${episode}`, timeOffset: 0, duration: 1320000, flaggedWatched: 1, ...state }, ...extra });
+    const movie = (id, mtime) => ({ _id: id, type: 'movie', name: `Film ${id}`, _mtime: iso(mtime), state: { timeOffset: 1200000, duration: 6000000 } });
+    const ids = weekly('tt16').videos.map((v) => v.id);
+    const items = [
+        movie('tt1', NOW - DAY),
+        show('tt11', 2),
+        show('tt12', 2, { flaggedWatched: 0 }, { removed: true, temp: true }),
+        show('tt13', 1),
+        show('tt14', 3),
+        show('tt15', 2, {}, { removed: true }),
+        show('tt16', 3, { flaggedWatched: 0, watched: encode(ids.slice(0, 2), ids) }),
+        show('tt17', 2, { flaggedWatched: 0 }),
+    ];
+    db.raw.prepare('INSERT INTO profile_blobs (profile_id, key, json, updated_at) VALUES (1, \'library_recent\', ?, ?)')
+        .run(JSON.stringify({ items: Object.fromEntries(items.map((i) => [i._id, i])) }), iso(NOW));
+    const fetched = [];
+    const fetchImpl = async (url) => {
+        const id = /series\/(tt\d+)\.json/.exec(url)[1];
+        fetched.push(id);
+        return { ok: true, json: async () => ({ meta: weekly(id) }) };
+    };
+    await run(U.createUpNext({ raw: db.raw, fetchImpl, now: () => NOW }), fetched);
+}
+
+const seen = (id, episode, days, finished = true) => ({ id, type: 'series', season: 1, episode, finished, lastWatched: NOW - days * DAY });
+const HISTORY = [
+    seen('tt11', 2, 8), // finished E2, E3 came out since
+    seen('tt12', 2, 9), // the same, and only the play log knows E2 was finished
+    seen('tt13', 1, 8), // E2 was already out: passed over
+    seen('tt14', 3, 2), // up to date, E4 not aired
+    seen('tt15', 2, 8), // removed from the library
+    seen('tt16', 3, 1, false), // stopped part-way through E3
+];
+
+test('continueWatching adds shows whose next episode aired after they were last watched', () => withShows(async (upnext, fetched) => {
+    const items = await upnext.continueWatching(1, { history: HISTORY });
+    assert.deepEqual(items.map((i) => [i.id, i.mode, i.episode ?? null]), [['tt1', 'resume', null], ['tt11', 'next', 3], ['tt12', 'next', 3]]);
+    assert.equal(items[1].name, 'Show tt11');
+    assert.equal(items[1].lastWatched, iso(NOW - 8 * DAY));
+    assert.ok(!('at' in items[1]));
+    assert.ok(!fetched.includes('tt17'), 'a show that was never played is not looked up');
+}));
+
+test('continueWatching: new episodes do not push out a newer started title, and without history there are none', () => withShows(async (upnext) => {
+    assert.deepEqual((await upnext.continueWatching(1, { limit: 1, history: HISTORY })).map((i) => [i.id, i.name]), [['tt1', 'Film tt1']]);
+    assert.deepEqual((await upnext.continueWatching(1)).map((i) => i.id), ['tt1']);
+}));

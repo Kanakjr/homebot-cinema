@@ -196,18 +196,50 @@ function createUpNext({ raw, fetchImpl = fetch, now = Date.now, concurrency = 6 
         return wanted.map((id) => continueState(items.get(id), metas.get(id) || null, now()));
     }
 
-    /** The Continue watching row worked out from the synced library (the app picks it in the browser), newest first. */
-    async function continueWatching(profileId, { limit = 10 } = {}) {
+    // `at` is what the list is ordered by, and is not returned
+    const listed = (state, it, lastWatched, at) => ({ ...state, type: it.type, name: it.name, lastWatched, at });
+    const kept = (it) => !it.removed || it.temp;
+    const position = (it) => Number((it.state || {}).timeOffset) || 0;
+
+    /** Shows with no saved position whose next episode aired after they were last watched. */
+    async function newEpisodes(items, history) {
+        const shows = history
+            .filter((h) => h.type === 'series' && ID_RE.test(h.id) && items.has(h.id) && kept(items.get(h.id)) && position(items.get(h.id)) <= 0)
+            .sort((a, b) => b.lastWatched - a.lastWatched)
+            .slice(0, 30);
+        const metas = await metasFor(shows.map((h) => h.id));
+        const out = [];
+        for (const h of shows) {
+            const it = items.get(h.id);
+            // the library can lose a finished episode; `history` also knows what the play log kept
+            const known = h.finished && Number.isInteger(h.season) && Number.isInteger(h.episode)
+                ? { ...it, state: { ...it.state, video_id: `${h.id}:${h.season}:${h.episode}`, flaggedWatched: 1 } }
+                : it;
+            const s = continueState(known, metas.get(h.id) || null, now());
+            // an episode that was already out then was passed over, not missed
+            const aired = s.mode === 'next' ? Date.parse(s.next.released) : 0;
+            if (aired > h.lastWatched) out.push(listed(s, it, new Date(h.lastWatched).toISOString(), aired));
+        }
+        return out;
+    }
+
+    /**
+     * The Continue watching row worked out from the synced library (the app picks it in the browser), newest first, plus
+     * the shows of newEpisodes. `history` is what was played (watch_history's shape); without it there are no such shows.
+     */
+    async function continueWatching(profileId, { limit = 10, history = [] } = {}) {
         const when = (it) => Date.parse(it._mtime || '') || 0;
-        const started = [...itemsById(buckets(profileId)).values()]
-            .filter((it) => (it.type === 'movie' || it.type === 'series') && (!it.removed || it.temp) && Number((it.state || {}).timeOffset) > 0)
+        const items = itemsById(buckets(profileId));
+        const started = [...items.values()]
+            .filter((it) => (it.type === 'movie' || it.type === 'series') && kept(it) && position(it) > 0)
             .sort((a, b) => when(b) - when(a))
             .slice(0, Math.min(40, limit * 2));
         const states = await continueFor(profileId, started.map((it) => it._id));
-        return states
-            .map((s, i) => ({ ...s, type: started[i].type, name: started[i].name, lastWatched: (started[i].state || {}).lastWatched || null }))
-            .filter((s) => s.mode !== 'none' && s.mode !== 'done')
-            .slice(0, limit);
+        const rows = states
+            .map((s, i) => listed(s, started[i], (started[i].state || {}).lastWatched || null, when(started[i])))
+            .filter((s) => s.mode !== 'none' && s.mode !== 'done');
+        rows.push(...await newEpisodes(items, history));
+        return rows.sort((a, b) => b.at - a.at).slice(0, limit).map(({ at, ...row }) => row);
     }
 
     async function upcoming(profileId, opts) {

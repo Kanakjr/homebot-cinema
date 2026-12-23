@@ -358,6 +358,18 @@ test('continue watching: resume, the next episode, and what has not aired', asyn
     assert.equal((await s.tool('continue_watching')).titles.find((x) => x.imdb_id === 'tt200').status, 'not_aired_yet');
 });
 
+test('continue watching: an episode that aired after the last one was finished, even when only the play log knows', async (t) => {
+    const s = await boot();
+    t.after(s.close);
+    await s.link({ canHistory: true });
+    sync(s, [{ _id: 'tt200', type: 'series', name: 'A Show', _mtime: ago(1), removed: true, temp: true, state: { lastWatched: '2026-12-10T12:00:00Z', video_id: 'tt200:1:2', timeOffset: 0, duration: 1320000, overallTimeWatched: 2000 } }]);
+    s.clock.t = Date.parse('2026-12-20T12:00:00Z');
+    assert.deepEqual((await s.tool('continue_watching')).titles, []);
+    s.plays.push(play({ metaId: 'tt200', type: 'series', name: 'A Show', season: 1, episode: 2, startedAt: '2026-12-10T12:00:00Z', watchedMs: 1200000, positionMs: 1300000, durationMs: 1320000 }));
+    const { titles } = await s.tool('continue_watching');
+    assert.deepEqual(titles.map((x) => [x.imdb_id, x.status, x.episode]), [['tt200', 'next_episode', 3]]);
+});
+
 test('upcoming episodes come from the profile\'s own shows', async (t) => {
     const s = await boot();
     t.after(s.close);

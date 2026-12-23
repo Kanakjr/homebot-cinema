@@ -43,7 +43,7 @@ const DEFINITIONS = [
     { name: 'get_title', title: 'Title details', description: 'Facts about one title: overview, genres, rating, seasons, next episode, where it streams, and what the home server has of it.', inputSchema: object({ imdb_id: IMDB, type: TYPE }, ['imdb_id']), annotations: read(true) },
     { name: 'list_library', title: 'List the library', description: 'source "profile": titles saved in the linked profile. source "server": titles downloaded on the home server.', inputSchema: object({ source: str('profile (default) or server', { enum: ['profile', 'server'] }), query: str('Filter by name'), type: TYPE, limit: int('1-100, default 25'), offset: int('For the next page') }), annotations: read(false) },
     { name: 'get_downloads', title: 'Downloads', description: 'What is downloading now, what finished recently, and the free disk space.', inputSchema: object({}), annotations: read(false) },
-    { name: 'continue_watching', title: 'Continue watching', description: 'What the linked profile is in the middle of: where to resume, or the next episode after the last one watched.', inputSchema: object({ limit: int('1-20, default 10') }), annotations: read(true) },
+    { name: 'continue_watching', title: 'Continue watching', description: 'What the linked profile is in the middle of: where to resume, or the next episode after the last one watched, including one that aired since.', inputSchema: object({ limit: int('1-20, default 10') }), annotations: read(true) },
     { name: 'upcoming_episodes', title: 'Upcoming episodes', description: 'Episodes airing in the next two weeks (or in the last day) of shows the linked profile watches or saved.', inputSchema: object({}), annotations: read(true) },
     { name: 'watch_history', title: 'Watch history', description: 'What the linked profile has watched (or marked as watched), newest first, with the episodes. Titles only saved are not listed.', inputSchema: object({ days: int('Only the last N days'), query: str('Filter by name'), type: TYPE, limit: int('1-50, default 20') }), annotations: read(false) },
     { name: 'add_to_library', title: 'Save to library', description: 'Save a title to the library. Does not download anything.', inputSchema: object({ imdb_id: IMDB, type: TYPE }, ['imdb_id', 'type']), annotations: write(false) },
@@ -197,9 +197,16 @@ function createTools({ tmdb, library, downloads, sentinel, quality, probeMany, r
         return (id, videoId) => ({ on_server: videoId && videoId !== id ? episodeIds.has(videoId) : !!(library.getByImdb(id) || {}).fileCount });
     }
 
+    // the synced library topped up from the app's play log (30 s of real watching or more)
+    function played(profileId, since = 0) {
+        const synced = profileHistory(raw, profileId, Infinity, { playedOnly: true }).filter((h) => h.lastWatched >= since);
+        return mergePlays(synced, plays(profileId).filter((p) => Date.parse(p.startedAt) >= since));
+    }
+
     async function continueWatching(a, who) {
         mayWatch(who);
-        const items = await upnext.continueWatching(who.link.profile.id, { limit: clamp(a.limit, 1, 20) || 10 });
+        const profileId = who.link.profile.id;
+        const items = await upnext.continueWatching(profileId, { limit: clamp(a.limit, 1, 20) || 10, history: played(profileId) });
         const flag = serverFlag(who);
         return {
             titles: items.map((i) => ({
@@ -231,9 +238,7 @@ function createTools({ tmdb, library, downloads, sentinel, quality, probeMany, r
         const profileId = who.link.profile.id;
         const days = clamp(a.days, 1, 3650);
         const since = days ? now() - days * DAY : 0;
-        // the synced library topped up from the app's play log (30 s of real watching or more)
-        const synced = profileHistory(raw, profileId, Infinity, { playedOnly: true }).filter((h) => h.lastWatched >= since);
-        const merged = mergePlays(synced, plays(profileId).filter((p) => Date.parse(p.startedAt) >= since));
+        const merged = played(profileId, since);
         const tag = (season, episode) => (season === null || season === undefined || episode === null || episode === undefined ? null : `S${pad(season)}E${pad(episode)}`);
 
         const query = short(a.query, 60).toLowerCase();
