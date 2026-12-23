@@ -12,7 +12,7 @@ const { createContextFactory } = require('./context');
  * fakeCtx({ id, app, db, services, env, settings, login }) -> { ctx, hooks, disabled(), events }
  * login: what requireLogin/requireAdmin/requireProfile put on req (default an admin).
  */
-function fakeCtx({ id = 'test', app, db, services = {}, env = {}, settings = {}, login = { email: 'admin@example.com', isAdmin: true }, profile = { id: 1, name: 'Owner', isKid: false } } = {}) {
+function fakeCtx({ id = 'test', app, db, services = {}, env = {}, settings = {}, login = { email: 'admin@example.com', isAdmin: true }, profile = { id: 1, name: 'Owner', isKid: false }, adminFor, boundPaths = [] } = {}) {
     const hooks = createHooks({ log: { warn: () => {} } });
     const events = [];
     const pass = (req, _res, next) => { req.login = login; req.profile = profile; next(); };
@@ -23,7 +23,7 @@ function fakeCtx({ id = 'test', app, db, services = {}, env = {}, settings = {},
     const connectListeners = [];
     const makeCtx = createContextFactory({
         app, db: db || { raw: null, audit: () => {}, migratePlugin: () => 0 }, hooks, services, env, settings, dataPath,
-        auth: { requireLogin: pass, requireAdmin: admin, requireProfile: pass },
+        auth: { requireLogin: pass, requireAdmin: admin, requireProfile: pass, adminFor: adminFor || ((email) => !!login.isAdmin && email === login.email), boundPaths },
         events: {
             emit: (type) => events.push(type),
             emitScoped: (type, data, filter) => scopedEvents.push({ type, data, filter }),

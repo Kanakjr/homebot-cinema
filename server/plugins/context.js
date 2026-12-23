@@ -8,7 +8,7 @@ const path = require('path');
 const sdk = require('../sdk');
 
 /**
- * base: { app, auth: { requireLogin, requireAdmin, requireProfile }, db, hooks, events: { emit }, services, dataPath, settings, env, log }
+ * base: { app, auth: { requireLogin, requireAdmin, requireProfile, adminFor, boundPaths }, db, hooks, events: { emit }, services, dataPath, settings, env, log }
  * settings: the "settings" object of data/plugins.json ({ <id>: { NAME: value } }), used when the env var is not set.
  */
 function createContextFactory(base) {

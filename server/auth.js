@@ -10,11 +10,23 @@
 //   CF_TEAM_DOMAIN   e.g. "myteam.cloudflareaccess.com"           (required)
 //   CF_ACCESS_AUD    AUD tag(s) of the Access app(s), comma separated (strongly recommended)
 //   ADMIN_EMAILS     comma separated list of admin login emails   (required for admin)
+//   CF_ACCESS_AUD_PATHS  "<aud>=/api/mcp": an Access app whose tokens open that one path and nothing else (comma separated)
 //   NODE_ENV=development + DEV_EMAIL=you@example.com  -> local dev bypass only
 
 const { createRemoteJWKSet, jwtVerify } = require('jose');
 
 const norm = (s) => String(s || '').trim().toLowerCase();
+
+// "aud=/path,aud2=/path" -> [{ aud, path }]. An entry that does not read like that is dropped: its AUD then opens nothing.
+function parsePathAuds(value) {
+    return String(value || '').split(',').map((entry) => {
+        const [aud, path, ...rest] = entry.split('=').map((x) => x.trim());
+        return !rest.length && aud && /^\/api\/[A-Za-z0-9/_-]*[A-Za-z0-9_-]$/.test(path || '') ? { aud, path } : null;
+    }).filter(Boolean);
+}
+
+// the request path as sent: Express would also match /API/MCP/ to the /api/mcp route, a path-bound token must not
+const rawPath = (req) => String(req.originalUrl || req.url || '').split('?')[0];
 
 function loadConfig(env = process.env) {
     const team = String(env.CF_TEAM_DOMAIN || '')
@@ -25,6 +37,7 @@ function loadConfig(env = process.env) {
         team,
         // one AUD per Access application; several apps may front this server (cinema. + streamio.)
         aud: String(env.CF_ACCESS_AUD || '').split(',').map((x) => x.trim()).filter(Boolean),
+        pathAuds: parsePathAuds(env.CF_ACCESS_AUD_PATHS),
         admins: String(env.ADMIN_EMAILS || '')
             .split(',')
             .map(norm)
@@ -61,28 +74,40 @@ function createAuth({ db, env = process.env, jwks } = {}) {
         console.warn('[Auth] ADMIN_EMAILS is empty: nobody will have admin access.');
     }
 
-    // Resolves to a verified lowercase email, or null. Never throws.
-    async function verifiedEmail(req) {
-        if (cfg.devEmail) return cfg.devEmail;
+    // Resolves to { email, boundTo } or null. Never throws. boundTo: the one path this login is limited to, else null.
+    async function verifiedAccess(req) {
+        if (cfg.devEmail) return { email: cfg.devEmail, boundTo: cfg.pathAuds.some((p) => p.path === rawPath(req)) ? rawPath(req) : null };
         if (!keySet) return null;
         const token = req.headers['cf-access-jwt-assertion'] || cookieValue(req.headers.cookie, 'CF_Authorization');
         if (!token) return null;
         try {
             const opts = { issuer: `https://${cfg.team}` };
-            if (cfg.aud.length) opts.audience = cfg.aud;
+            if (cfg.aud.length) opts.audience = [...cfg.aud, ...cfg.pathAuds.map((p) => p.aud)];
             const { payload } = await jwtVerify(token, keySet, opts);
-            return payload && payload.email ? norm(payload.email) : null;
+            if (!payload || !payload.email) return null;
+            const auds = [].concat(payload.aud || []);
+            // checked first: an AUD listed in both settings stays limited to its path
+            const bound = cfg.pathAuds.filter((p) => auds.includes(p.aud));
+            if (!bound.length) return { email: norm(payload.email), boundTo: null };
+            return bound.some((p) => p.path === rawPath(req)) ? { email: norm(payload.email), boundTo: rawPath(req) } : null;
         } catch (e) {
             return null;
         }
+    }
+
+    // Resolves to a verified lowercase email, or null. Never throws.
+    async function verifiedEmail(req) {
+        const access = await verifiedAccess(req);
+        return access ? access.email : null;
     }
 
     async function requireLogin(req, res, next) {
         if (!keySet && !cfg.devEmail) {
             return res.status(503).json({ error: 'auth_not_configured' });
         }
-        const email = await verifiedEmail(req);
-        if (!email) return res.status(401).json({ error: 'unauthorized' });
+        const access = await verifiedAccess(req);
+        if (!access) return res.status(401).json({ error: 'unauthorized' });
+        const { email, boundTo } = access;
         try {
             const row = db ? db.touchLogin(email) : null;
             if (row && row.disabled) return res.status(403).json({ error: 'login_disabled' });
@@ -94,7 +119,7 @@ function createAuth({ db, env = process.env, jwks } = {}) {
         if (isAdmin && profileGate) {
             try { isAdmin = !!profileGate(req, email); } catch (e) { isAdmin = false; }
         }
-        req.login = { email, isAdmin };
+        req.login = { email, isAdmin, ...(boundTo ? { boundTo } : {}) };
         next();
     }
 
@@ -110,4 +135,4 @@ function createAuth({ db, env = process.env, jwks } = {}) {
     return { requireLogin, requireAdmin, verifiedEmail, isAdminEmail, setAdminProfileGate, config: cfg };
 }
 
-module.exports = { createAuth, loadConfig, cookieValue };
+module.exports = { createAuth, loadConfig, cookieValue, parsePathAuds };

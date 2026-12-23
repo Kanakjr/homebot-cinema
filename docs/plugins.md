@@ -12,6 +12,7 @@ a plugin off removes its routes, its UI and its background work. Core never impo
 | `nowplaying` | Admin > Now playing (who watches what, direct play or transcoding) and **Watch stats** (`#/stats`): play history kept in the database, hours per day, when you watch, top titles, devices, CSV export | on | nothing |
 | `collections` | "Part of the X collection" on movie pages | on | `TMDB_API_KEY` |
 | `similar` | "More like this" row (recommended titles, posters and ratings) under the description of movie and series pages | on | `TMDB_API_KEY` |
+| `mcp` | **AI assistants**: the server as MCP tools for Claude, Gemini and others (search, recommend, save, download, follow), behind Cloudflare Access; see `plugins/mcp/README.md` | off | `TMDB_API_KEY`, `CF_ACCESS_AUD_PATHS` (environment) |
 | `foryou` | Local Netflix-style personalized recommendations: single **Top Picks for You** row on Home, a **For You** sidebar tab below Discover (`#/foryou`) with 20–30 dynamic rows, Kids mode, "Why?" reasons and 👍/👎 feedback | on | `TMDB_API_KEY` |
 | `metalfx` | Apple MetalFX AI 4K Upscaler in the player overlay and Settings (macOS native desktop app) | on | macOS Apple Silicon |
 | `touch` | Touch-first sizing, safe areas, long-press menus, Smart filters tap-to-peek, and player gestures (`:root[data-touch='true']`) | on | iPadOS app or `(pointer: coarse)` |
@@ -69,7 +70,9 @@ available to plugins that `require` it (`ctx.plugins.get(id)`). To stay inactive
 |---|---|
 | `id`, `manifest`, `root` | This plugin |
 | `app` | The express app. Routes go under `/api/<something>`; every `/api` route is already behind the login gate |
-| `auth.requireLogin` / `requireAdmin` / `requireProfile` | Middleware. `requireProfile` also checks the active household profile (and its PIN) |
+| `auth.requireLogin` / `requireAdmin` / `requireProfile` | Middleware. `requireProfile` also checks the active household profile (and its PIN). `req.login.boundTo` is set for a token limited to one path (`CF_ACCESS_AUD_PATHS`) |
+| `auth.adminFor(email, profileId)` | Whether a login is admin for a profile, when the request itself names none |
+| `auth.boundPaths` | The paths that have their own Access app (`CF_ACCESS_AUD_PATHS`, environment only) |
 | `db.raw`, `db.audit(email, profileId, action, payload)` | SQLite (node:sqlite) and the audit log |
 | `db.migrate([sql, ...])` | Own tables, versioned per plugin (`plugin_schema`). Append-only; prefix tables with the plugin id |
 | `hooks.on(event, fn)` / `hooks.provide(name, fn)` | Extension points, below |
@@ -82,7 +85,7 @@ available to plugins that `require` it (`ctx.plugins.get(id)`). To stay inactive
 
 Pure helpers come from **`server/sdk.js`** (also available as **`ctx.sdk`**), the only core file a plugin's server code may
 `require`. Private plugins in `data/plugins/` must use `ctx.sdk`, because no relative path reaches core from there: `chooseRelease`,
-`queueRelease`, `cleanStream`, `normalizeScope`, `scopeLabel`, `kidSafe`, `TMDB_MAX_PAGE`, `parseHistory`, `profileHistory`, `savedItems`,
+`queueRelease`, `cleanStream`, `normalizeScope`, `scopeLabel`, `kidSafe`, `TMDB_MAX_PAGE`, `parseHistory`, `profileHistory`, `savedItems`, `saveItem`,
 `isInsideRoots`, `mediaRoots`. Need something else? Add it to the SDK in the same change.
 
 ### Hooks (`server/plugins/hooks.js`)

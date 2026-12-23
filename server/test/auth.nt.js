@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { generateKeyPair, exportJWK, SignJWT, createLocalJWKSet } = require('jose');
 const { openDb, MIGRATIONS } = require('../db');
-const { createAuth } = require('../auth');
+const { createAuth, parsePathAuds } = require('../auth');
 
 const TEAM = 'team.cloudflareaccess.com';
 const AUD = 'aud-123';
@@ -137,4 +137,29 @@ test('empty CF_ACCESS_AUD fails closed in production unless ALLOW_ANY_CF_AUD=1',
     const optIn = await setup({ ...ENV, NODE_ENV: 'production', CF_ACCESS_AUD: '', ALLOW_ANY_CF_AUD: '1' });
     const tokOpt = await optIn.sign({ email: 'owner@example.com' }, { aud: 'other-app' });
     assert.ok((await run(optIn.auth.requireLogin, reqWith({ 'cf-access-jwt-assertion': tokOpt }))).nextCalled);
+});
+
+test('CF_ACCESS_AUD_PATHS: that app\'s tokens open the one path and nothing else; other logins are unchanged', async () => {
+    const { auth, sign } = await setup({ ...ENV, CF_ACCESS_AUD_PATHS: 'mcp-aud=/api/mcp' });
+    const bound = await sign({ email: 'member@example.com' }, { aud: 'mcp-aud' });
+    const at = (url, token) => run(auth.requireLogin, reqWith({ 'cf-access-jwt-assertion': token }, { originalUrl: url }));
+    const ok = await at('/api/mcp?x=1', bound);
+    assert.ok(ok.nextCalled);
+    assert.deepEqual(ok.req.login, { email: 'member@example.com', isAdmin: false, boundTo: '/api/mcp' });
+    for (const url of ['/api/me', '/api/mcp/link', '/api/mcp/', '/API/MCP', '/api/mcpx', '/abc/0', '/api/downloads/stream/1']) {
+        const out = await at(url, bound);
+        assert.equal(out.status, 401, url);
+        assert.equal(out.nextCalled, false, url);
+    }
+    assert.equal(await auth.verifiedEmail(reqWith({ cookie: `CF_Authorization=${bound}` }, { originalUrl: '/api/me' })), null);
+    const main = await at('/api/mcp', await sign({ email: 'member@example.com' }));
+    assert.equal(main.req.login.boundTo, undefined, 'the app\'s own login is not an assistant login');
+    assert.equal((await at('/api/mcp', await sign({ email: 'member@example.com' }, { aud: 'someone-else' }))).status, 401);
+});
+
+test('an AUD listed in both settings stays limited to its path; a bad entry opens nothing', async () => {
+    const both = await setup({ ...ENV, CF_ACCESS_AUD_PATHS: `${AUD}=/api/mcp` });
+    const out = await run(both.auth.requireLogin, reqWith({ 'cf-access-jwt-assertion': await both.sign({ email: 'a@example.com' }) }, { originalUrl: '/api/me' }));
+    assert.equal(out.status, 401);
+    assert.deepEqual(parsePathAuds('a=/api/mcp, b=/, c=/api, d, =/api/mcp, e=/api/x=y'), [{ aud: 'a', path: '/api/mcp' }]);
 });

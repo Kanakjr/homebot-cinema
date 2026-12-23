@@ -8,7 +8,7 @@ const sentinelState = require('./sentinel_state');
 const { cleanStream } = require('./grabber/routes');
 const { kidSafe, MAX_PAGE } = require('./tmdb');
 const { parseHistory, profileHistory } = require('./watch_history');
-const { savedItems } = require('./profile_library');
+const { savedItems, saveItem } = require('./profile_library');
 const { isInsideRoots, mediaRoots } = require('./media_paths');
 
 module.exports = {
@@ -28,6 +28,8 @@ module.exports = {
     profileHistory,
     /** the titles a profile has saved, from the same buckets (stremio-core library items) */
     savedItems,
+    /** save a title to a profile's library ('added' | 'already_saved') */
+    saveItem,
     /** file paths must stay inside the media roots */
     isInsideRoots,
     mediaRoots,

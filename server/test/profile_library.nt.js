@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { openDb } = require('../db');
-const { mergeLibrary, savedItems } = require('../profile_library');
+const { mergeLibrary, readLibrary, writeLibrary, saveItem, savedItems } = require('../profile_library');
 
 const T = (day) => `2026-12-${String(day).padStart(2, '0')}T10:00:00Z`;
 const item = (id, day, extra = {}) => ({ _id: id, name: id, type: 'movie', removed: false, temp: false, _mtime: T(day), state: {}, ...extra });
@@ -95,4 +95,36 @@ test('savedItems: saved titles from both buckets, not the removed or merely watc
     assert.deepEqual(savedItems(db.raw, 1).map((i) => i._id).sort(), ['tt1', 'tt3', 'tt4'], 'tt2 was removed later');
     db.raw.prepare('UPDATE profile_blobs SET json = \'{broken\' WHERE key = \'library\'').run();
     assert.deepEqual(savedItems(db.raw, 1).map((i) => i._id), ['tt4']);
+});
+
+test('saveItem: adds a complete item once, keeps the watch state, and brings back a removed title', () => {
+    const db = openDb(':memory:', ':memory:');
+    db.raw.prepare('INSERT INTO profiles (name, is_kid, created_at) VALUES (\'P\', 0, \'x\')').run();
+    const title = { id: 'tt7', type: 'series', name: 'Show', poster: null };
+    const now = Date.parse(T(10));
+    assert.equal(saveItem(db.raw, 1, title, now), 'added');
+    const made = readLibrary(db.raw, 1).library_recent.items.tt7;
+    assert.deepEqual(Object.keys(made).sort(), ['_ctime', '_id', '_mtime', 'behaviorHints', 'name', 'poster', 'posterShape', 'removed', 'state', 'temp', 'type']);
+    assert.deepEqual(Object.keys(made.state).sort(), ['duration', 'flaggedWatched', 'lastWatched', 'noNotif', 'overallTimeWatched', 'timeOffset', 'timeWatched', 'timesWatched', 'video_id', 'watched']);
+    assert.equal(saveItem(db.raw, 1, title, now + 1000), 'already_saved');
+
+    // removed on a device whose clock runs ahead, with watch progress: saving again must still win
+    const gone = { ...made, removed: true, _mtime: T(20), state: { ...made.state, timeOffset: 1234 } };
+    writeLibrary(db.raw, 1, { library: null, library_recent: bucket(gone) }, T(20));
+    assert.equal(saveItem(db.raw, 1, title, now), 'added');
+    const back = readLibrary(db.raw, 1).library_recent.items.tt7;
+    assert.equal(back.removed, false);
+    assert.equal(back.state.timeOffset, 1234);
+    assert.ok(Date.parse(back._mtime) > Date.parse(T(20)));
+    assert.deepEqual(savedItems(db.raw, 1).map((i) => i._id), ['tt7']);
+});
+
+test('saveItem: a title kept in the "library" bucket is not left there as a second copy', () => {
+    const db = openDb(':memory:', ':memory:');
+    db.raw.prepare('INSERT INTO profiles (name, is_kid, created_at) VALUES (\'P\', 0, \'x\')').run();
+    writeLibrary(db.raw, 1, { library: bucket(item('tt1', 1, { temp: true }), item('tt2', 1)), library_recent: null }, T(1));
+    assert.equal(saveItem(db.raw, 1, { id: 'tt1', type: 'movie', name: 'x' }, Date.parse(T(5))), 'added');
+    const out = readLibrary(db.raw, 1);
+    assert.deepEqual(Object.keys(out.library.items), ['tt2']);
+    assert.equal(out.library_recent.items.tt1.temp, false);
 });

@@ -47,7 +47,7 @@ async function boot({ ownerName = 'Owner', ownerPin = '1234' } = {}) {
     };
     const unlock = async (id, pin, email = ADMIN) => (await call('POST', `/api/profiles/${id}/unlock`, { email, body: { pin } })).json.token;
     const isAdmin = async (opts) => (await call('GET', '/api/me', opts)).json.isAdmin;
-    return { call, unlock, isAdmin, owner, guest, db, close: () => server.close() };
+    return { call, unlock, isAdmin, owner, guest, db, adminFor: api.adminFor, close: () => server.close() };
 }
 
 test('admin login on the unlocked owner profile is admin (header or cookie)', async () => {
@@ -110,4 +110,16 @@ test('OWNER_PROFILE_NAME set but no such profile: nobody is admin (fails closed)
     const t = await boot({ ownerName: 'Nobody' });
     assert.equal(await t.isAdmin({ headers: { cookie: `cinema_pid=${t.owner}` } }), false);
     t.close();
+});
+
+test('adminFor: the same rule for a request that only names a linked profile (assistants)', async (ctx) => {
+    const gated = await boot();
+    ctx.after(gated.close);
+    assert.equal(gated.adminFor('Owner@Example.com', gated.owner), true);
+    assert.equal(gated.adminFor(ADMIN, gated.guest), false, 'admin email, not the owner profile');
+    assert.equal(gated.adminFor(MEMBER, gated.owner), false);
+    const open = await boot({ ownerName: '' });
+    ctx.after(open.close);
+    assert.equal(open.adminFor(ADMIN, open.guest), true);
+    assert.equal(open.adminFor(MEMBER, open.guest), false);
 });

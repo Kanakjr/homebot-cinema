@@ -454,7 +454,7 @@ const plugins = loadPlugins({
     dataFile: pluginsFile,
     makeCtx: createContextFactory({
         app,
-        auth: { requireLogin: auth.requireLogin, requireAdmin: auth.requireAdmin, requireProfile: profileApi.requireProfile },
+        auth: { requireLogin: auth.requireLogin, requireAdmin: auth.requireAdmin, requireProfile: profileApi.requireProfile, adminFor: profileApi.adminFor, boundPaths: auth.config.pathAuds.map((p) => p.path) },
         db: cinemaDb,
         hooks,
         events: eventHub,

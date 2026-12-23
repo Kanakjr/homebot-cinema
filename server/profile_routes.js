@@ -8,7 +8,7 @@ const path = require('path');
 const P = require('./profiles');
 const { importUsers } = require('./migrate_users');
 const { cookieValue } = require('./auth');
-const { mergeLibrary, readLibrary } = require('./profile_library');
+const { mergeLibrary, readLibrary, writeLibrary } = require('./profile_library');
 
 const NAME_MAX = 24;
 const AVATAR_MAX_BYTES = 400 * 1024;
@@ -232,8 +232,6 @@ function registerProfileRoutes(app, { db, secret, dataPath, ownerName = '', admi
 
     // ---- per-profile sync (headers: X-Profile-Id [+ X-Profile-Token when the profile has a PIN]) ----
     const getBlob = raw.prepare('SELECT json, updated_at FROM profile_blobs WHERE profile_id = ? AND key = ?');
-    const putBlob = raw.prepare(`INSERT INTO profile_blobs (profile_id, key, json, updated_at) VALUES (?, ?, ?, ?)
-        ON CONFLICT(profile_id, key) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at`);
 
     app.get('/api/sync/library', requireProfile, (req, res) => {
         const out = { profileId: req.profile.id, library: null, library_recent: null, updatedAt: null };
@@ -253,17 +251,7 @@ function registerProfileRoutes(app, { db, secret, dataPath, ownerName = '', admi
         const now = new Date().toISOString();
         const incoming = req.body || {};
         if (incoming.library || incoming.library_recent) {
-            const merged = mergeLibrary(readLibrary(raw, req.profile.id), incoming);
-            raw.exec('BEGIN'); // a title can move from one bucket to the other: save both or neither
-            try {
-                for (const key of ['library', 'library_recent']) {
-                    if (merged[key]) putBlob.run(req.profile.id, key, JSON.stringify(merged[key]), now);
-                }
-                raw.exec('COMMIT');
-            } catch (e) {
-                raw.exec('ROLLBACK');
-                throw e;
-            }
+            writeLibrary(raw, req.profile.id, mergeLibrary(readLibrary(raw, req.profile.id), incoming), now);
         }
         res.json({ success: true, updatedAt: now });
     });
@@ -280,7 +268,16 @@ function registerProfileRoutes(app, { db, secret, dataPath, ownerName = '', admi
         res.json(P.toPublic(getProfile(req.profile.id)));
     });
 
-    return { requireProfile, getProfile, adminProfileGate: ownerKey ? adminProfileGate : null };
+    // Admin rights for a request that names no profile of its own (a connected assistant acts for a linked profile):
+    // an admin email and, with OWNER_PROFILE_NAME set, only for the owner profile.
+    function adminFor(email, profileId) {
+        if (!adminEmails.map((e) => String(e).toLowerCase()).includes(String(email || '').toLowerCase())) return false;
+        if (!ownerKey) return true;
+        const owner = ownerProfile();
+        return !!owner && String(owner.id) === String(profileId);
+    }
+
+    return { requireProfile, getProfile, adminFor, adminProfileGate: ownerKey ? adminProfileGate : null };
 }
 
 module.exports = { registerProfileRoutes };

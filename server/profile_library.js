@@ -51,10 +51,53 @@ function readLibrary(raw, profileId) {
     return { library: read('library'), library_recent: read('library_recent') };
 }
 
+/** Stores both buckets, or neither: a title can move from one to the other. */
+function writeLibrary(raw, profileId, library, updatedAt) {
+    const put = raw.prepare(`INSERT INTO profile_blobs (profile_id, key, json, updated_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT(profile_id, key) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at`);
+    raw.exec('BEGIN');
+    try {
+        for (const key of ['library', 'library_recent']) {
+            if (library[key]) put.run(profileId, key, JSON.stringify(library[key]), updatedAt);
+        }
+        raw.exec('COMMIT');
+    } catch (e) {
+        raw.exec('ROLLBACK');
+        throw e;
+    }
+}
+
+// Every field stremio-core 0.65.1 writes for a title added to the library; a malformed item can stop the app from starting.
+const newItem = ({ id, type, name, poster }, now) => ({
+    _id: id, name, type, poster: poster || null, posterShape: 'poster', removed: false, temp: false, _ctime: now, _mtime: now,
+    state: {
+        lastWatched: now, timeWatched: 0, timeOffset: 0, overallTimeWatched: 0, timesWatched: 0, flaggedWatched: 0,
+        duration: 0, video_id: null, watched: null, noNotif: false,
+    },
+    behaviorHints: { defaultVideoId: type === 'movie' ? id : null, featuredVideoId: null, hasScheduledVideos: type === 'series' },
+});
+
+/**
+ * Saves a title to a profile's library from the server side. title: { id, type, name, poster }.
+ * Returns 'added' or 'already_saved'. A title that was watched or removed before keeps its watch state.
+ */
+function saveItem(raw, profileId, title, now = Date.now()) {
+    const stored = readLibrary(raw, profileId);
+    const current = mergeLibrary(stored, null);
+    const prev = [current.library, current.library_recent].map((b) => b && b.items[title.id]).find(Boolean);
+    if (prev && !prev.removed && !prev.temp) return 'already_saved';
+    // newer than the copy it replaces even when the device that wrote that one runs ahead of this server
+    const at = new Date(Math.max(now, prev ? changedAt(prev) + 1 : 0)).toISOString();
+    const item = prev ? { ...prev, removed: false, temp: false, _mtime: at } : newItem(title, at);
+    const uid = (current.library_recent || current.library || {}).uid || null;
+    writeLibrary(raw, profileId, mergeLibrary(stored, { library: null, library_recent: { uid, items: { [title.id]: item } } }), at);
+    return 'added';
+}
+
 /** The titles a profile has saved: not the removed ones, and not those only watched (temp). */
 function savedItems(raw, profileId) {
     const { library, library_recent: recent } = mergeLibrary(readLibrary(raw, profileId), null);
     return [library, recent].flatMap((b) => (b ? Object.values(b.items) : [])).filter((item) => !item.removed && !item.temp);
 }
 
-module.exports = { mergeLibrary, readLibrary, savedItems };
+module.exports = { mergeLibrary, readLibrary, writeLibrary, saveItem, savedItems };
