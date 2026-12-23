@@ -29,8 +29,9 @@ function createBrief({ raw, library, downloadsManager, sentinel, qualityStore, s
         if (!row) return null;
         try { return JSON.parse(row.json); } catch (_) { return null; }
     };
-    const history = (profileId, limit) => parseHistory([readBucket(profileId, 'library'), readBucket(profileId, 'library_recent')], limit);
-    const savedCount = (profileId) => savedItems(raw, profileId).filter((i) => ID_RE.test(String(i._id))).length;
+    // playedOnly: saving a title stamps lastWatched too; what was watched without saving it counts
+    const history = (profileId, limit) => parseHistory([readBucket(profileId, 'library'), readBucket(profileId, 'library_recent')], limit, { playedOnly: true });
+    const savedTitles = (profileId) => savedItems(raw, profileId).filter((i) => ID_RE.test(String(i._id)));
 
     /** Returns { text, catalog }: the brief text, and the titles it mentions (id -> card data) so they can be shown as cards. */
     async function build({ profile, login }) {
@@ -60,7 +61,18 @@ function createBrief({ raw, library, downloadsManager, sentinel, qualityStore, s
             lines.push(recent.length ? 'RECENTLY WATCHED (newest first):\n' + recent.map((h) => `- ${describe(h, t)} [${h.id}]`).join('\n') : 'RECENTLY WATCHED: nothing yet.');
             const unfinished = hist.filter((h) => !h.finished && h.progress !== null && h.progress > 0.02).slice(0, 5);
             if (unfinished.length) lines.push('UNFINISHED (could continue):\n' + unfinished.map((h) => `- ${describe(h, t)} [${h.id}]`).join('\n'));
-            lines.push(`Saved library: ${savedCount(profile.id)} titles.`);
+            const saved = savedTitles(profile.id);
+            lines.push(`Saved library: ${saved.length} titles.`);
+            // no tool lists the saved titles, so the ones not in the history above are named here
+            const played = new Set(history(profile.id, Infinity).map((h) => h.id));
+            const waiting = saved
+                .filter((i) => !played.has(i._id) && (i.type === 'movie' || i.type === 'series'))
+                .sort((a, b) => (Date.parse(b._mtime || '') || 0) - (Date.parse(a._mtime || '') || 0))
+                .slice(0, 15);
+            if (waiting.length) {
+                lines.push('SAVED, NOT WATCHED YET (newest first):\n' + waiting.map((i) => `- ${String(i.name || '').slice(0, 120)} (${i.type}) [${i._id}]`).join('\n'));
+                for (const i of waiting) catalog.set(i._id, { id: i._id, type: i.type, title: i.name, poster: i.poster });
+            }
 
             // titles on the server and in the downloader cannot be age-checked, so kids profiles only get counts
             if (kids) {

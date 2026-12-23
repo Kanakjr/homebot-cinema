@@ -322,3 +322,38 @@ test('routes: /rows caches per profile, /feedback updates taste & excludes, /ref
         srv.close();
     }
 });
+
+test('routes: a saved title is not a watched one, and a title watched without saving is not picked again', async (t) => {
+    const db = openDb(':memory:', ':memory:');
+    const tmdbMock = mkFakeTmdb(db);
+    db.raw.prepare('INSERT INTO profiles (id, name, is_kid, created_at) VALUES (1, \'P\', 0, \'2026-01-01\')').run();
+    const stamp = '2026-12-01T10:00:00.000Z';
+    const item = (id, name, state, extra = {}) => ({ _id: id, type: 'movie', name, _mtime: stamp, removed: false, temp: false, state: { lastWatched: stamp, duration: 0, ...state }, ...extra });
+    const put = db.raw.prepare('INSERT OR REPLACE INTO profile_blobs (profile_id, key, json, updated_at) VALUES (1, \'library_recent\', ?, ?)');
+    put.run(JSON.stringify({ items: { tt0000100: item('tt0000100', 'Seed Odyssey', {}) } }), 's1');
+
+    const app = express();
+    app.use(express.json());
+    const { ctx, disabled } = fakeCtx({ id: 'foryou', app, db, services: { tmdb: tmdbMock.tmdb, library: { imdbIdsOnServer: () => new Set(), list: () => ({ items: [] }) } } });
+    const testCtx = Object.create(ctx);
+    Object.defineProperty(testCtx, 'auth', { value: { ...ctx.auth, requireProfile: (req, _res, next) => { req.profile = { id: 1, name: 'P', is_kid: 0 }; next(); } } });
+    register(testCtx, { now: () => Date.parse('2026-12-02T10:00:00Z') });
+    assert.equal(disabled(), null);
+    const srv = app.listen(0);
+    t.after(() => srv.close());
+    const rows = async () => (await fetch(`http://127.0.0.1:${srv.address().port}/api/foryou/rows?scope=full`)).json();
+    const picked = (res) => new Set(res.rows.flatMap((r) => r.items).map((i) => i.id));
+
+    // only saved: ranked by it, but nothing claims it was watched
+    const onlySaved = await rows();
+    assert.equal(onlySaved.coldStart, false);
+    assert.ok(!onlySaved.rows.some((r) => r.kind === 'because'));
+    assert.ok(picked(onlySaved).has('tt0000100'), 'a saved title can still be recommended');
+
+    // the same title watched without saving it
+    put.run(JSON.stringify({ items: { tt0000100: item('tt0000100', 'Seed Odyssey', { timesWatched: 1, duration: 7000000, timeOffset: 6900000 }, { removed: true, temp: true }) } }), 's2');
+    const watched = await rows();
+    assert.ok(watched.rows.some((r) => r.id === 'because:tt0000100'));
+    assert.ok(!picked(watched).has('tt0000100'));
+});
+

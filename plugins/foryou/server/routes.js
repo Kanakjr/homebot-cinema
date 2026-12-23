@@ -18,7 +18,7 @@ function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer
 
     async function loadContext(profile) {
         const isKid = !!profile.is_kid;
-        const history = profileHistory(db.raw, profile.id, 40);
+        const history = profileHistory(db.raw, profile.id, 40, { playedOnly: true });
         const { saved, blobStamp } = store.readSavedItems(profile.id);
         const feedbackMap = store.getFeedbackMap(profile.id);
         const liked = [...feedbackMap.values()].filter((f) => f.signal === 1).map((f) => ({ id: f.imdbId, type: f.type }));
@@ -43,7 +43,7 @@ function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer
         }
         // Also ensure neighbor titles of enriched seeds are present in pool
         const neighborIds = [];
-        for (const id of [...history.map((h) => h.id), ...liked.map((l) => l.id)]) {
+        for (const id of [...history.map((h) => h.id), ...saved.slice(0, 40).map((s) => s.id), ...liked.map((l) => l.id)]) {
             const t = titlesById.get(id);
             if (t && Array.isArray(t.recs)) {
                 for (const cid of t.recs) {
@@ -176,7 +176,7 @@ function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer
                     }
                 } catch (_) { /* keep going with whatever is cached */ }
             }
-            const history = profileHistory(db.raw, req.profile.id, 40);
+            const history = profileHistory(db.raw, req.profile.id, 40, { playedOnly: true });
             const { saved } = store.readSavedItems(req.profile.id);
             const neededIds = [...new Set([...history.map((h) => h.id), ...saved.map((s) => s.id), ...feedbackMap.keys(), imdbId])];
             const titlesById = store.getTitles(neededIds);

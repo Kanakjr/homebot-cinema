@@ -17,6 +17,6 @@ test('playedOnly: a saved, never played title is not history; a title watched wi
         tt6: item('tt6', { lastWatched: at(4), timeOffset: 90000 }, { removed: true, temp: false }),
     } }];
     assert.deepEqual(parseHistory(buckets, 40, { playedOnly: true }).map((h) => h.id), ['tt3', 'tt4', 'tt5']);
-    // the default is unchanged: the copilot and Drive tiering read this
+    // the default is unchanged: Drive tiering decides about files from it
     assert.deepEqual(parseHistory(buckets).map((h) => h.id), ['tt1', 'tt2', 'tt3', 'tt5']);
 });

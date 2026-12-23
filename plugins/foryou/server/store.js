@@ -292,7 +292,8 @@ function createStore({ raw, now = () => Date.now(), kidSafe }) {
                 name: String(item.name || '').slice(0, 120),
                 poster: typeof item.poster === 'string' ? item.poster : null,
                 mtime: Date.parse(item._mtime || '') || 0,
-            }));
+            }))
+            .sort((a, b) => b.mtime - a.mtime);
         const blobStamp = ['library', 'library_recent'].map((key) => selBlob.get(profileId, key)).filter(Boolean).map((row) => row.updated_at).join('|');
         return { saved, blobStamp };
     }

@@ -12,9 +12,9 @@ const lib = (id, name, type, state, extra = {}) => ({ _id: id, name, type, poste
 const recent = {
     uid: null,
     items: {
-        tt1: lib('tt1', 'Finished Movie', 'movie', { lastWatched: day(3), timeOffset: 7000, duration: 7200, timesWatched: 1 }, { temp: true }),
-        tt2: lib('tt2', 'Half Watched', 'movie', { lastWatched: day(1), timeOffset: 1800, duration: 7200 }, { temp: true }),
-        tt3: lib('tt3', 'Silo', 'series', { lastWatched: day(0), timeOffset: 1000, duration: 3000, video_id: 'tt3:2:5' }),
+        tt1: lib('tt1', 'Finished Movie', 'movie', { lastWatched: day(3), timeOffset: 7000000, duration: 7200000, timesWatched: 1 }, { temp: true }),
+        tt2: lib('tt2', 'Half Watched', 'movie', { lastWatched: day(1), timeOffset: 1800000, duration: 7200000 }, { temp: true }),
+        tt3: lib('tt3', 'Silo', 'series', { lastWatched: day(0), timeOffset: 1000000, duration: 3000000, video_id: 'tt3:2:5' }),
         tt4: lib('tt4', 'Removed Show', 'series', { lastWatched: day(2) }, { removed: true }),
         'kitsu:1': lib('kitsu:1', 'Not Imdb', 'series', {}),
         tt6: lib('tt6', 'Never Played', 'movie', { lastWatched: null }, { temp: true }),
@@ -108,4 +108,17 @@ test('brief cache isolates admin vs non-admin capability text for the same profi
     const userRes = await w.brief.build({ profile: w.profile, login: { email: 'user@example.com', isAdmin: false } });
     assert.match(userRes.text, /Not an admin: cannot stage monitors/);
     assert.ok(!userRes.text.includes('Admin: may also stage a monitor'));
+});
+
+test('a title that was only saved is not watched, and is still known as saved', async () => {
+    const w = world();
+    const shelf = { uid: null, items: { ...saved.items, tt20: lib('tt20', 'Only Saved', 'movie', { lastWatched: day(0) }) } };
+    w.db.raw.prepare('UPDATE profile_blobs SET json = ? WHERE key = \'library\'').run(JSON.stringify(shelf));
+    const { text, catalog } = await w.brief.build({ profile: w.profile, login: { email: 'a@example.com', isAdmin: false } });
+    const [watched, waiting] = text.split('SAVED, NOT WATCHED YET');
+    assert.ok(!watched.includes('Only Saved'));
+    assert.match(waiting, /\(newest first\):\n- Only Saved \(movie\) \[tt20\]/);
+    assert.ok(!/Silo|Half Watched|Old Favourite/.test(waiting.split('SERVER LIBRARY')[0]), 'played titles are not listed again');
+    assert.ok(catalog.has('tt20'));
+    assert.ok(!w.brief.history(1, 40).some((h) => h.id === 'tt20'), 'get_watch_history reads this');
 });

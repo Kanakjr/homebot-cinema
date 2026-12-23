@@ -172,7 +172,8 @@ function buildTasteProfile({ history = [], saved = [], feedbackMap = new Map(), 
         topDirectors: topEntries(directors, 5),
         topLanguages: topEntries(languages, 4),
         topDecades: topEntries(decades, 4),
-        hasSignals: seeds.length > 0 || history.length > 0 || likedIds.size > 0,
+        hasSignals: seeds.length > 0 || history.length > 0 || likedIds.size > 0
+            || saved.some((s) => s && titlesById.has(s.id) && !dismissedIds.has(s.id)),
     };
 }
 
@@ -425,7 +426,7 @@ function buildRows({
         'top-picks',
         'top-picks',
         isKid ? `Top Kids Picks for ${profileName}` : `Top Picks for ${profileName}`,
-        taste.hasSignals ? 'Ranked locally from your watch history & ratings' : 'Popular acclaimed titles to get started',
+        taste.hasSignals ? 'Ranked locally from what you watch, save and rate' : 'Popular acclaimed titles to get started',
         scoredAll,
     );
 
@@ -498,7 +499,7 @@ function buildRows({
         if (themeAdded >= maxThemes) break;
         const target = kw.label.toLowerCase();
         const matches = scoredAll.filter((c) => c.keywords.some((k) => k.toLowerCase() === target));
-        if (pushRow(`theme:${target}`, 'theme', `${titleCase(kw.label)} Stories`, 'Matched from your watched themes', matches)) {
+        if (pushRow(`theme:${target}`, 'theme', `${titleCase(kw.label)} Stories`, 'Matched from your themes', matches)) {
             themeAdded++;
         }
     }

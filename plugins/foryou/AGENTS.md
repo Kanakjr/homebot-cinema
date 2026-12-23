@@ -3,6 +3,8 @@
 Contract: `docs/plugins.md`. Only what is special here.
 
 - **100% local intelligence**: No external recommendation API is ever called. Taste vectors, graph scoring, MMR diversity, kids safety (`sdk.kidSafe`), and row generation run locally in Node.js + SQLite (`foryou_*` tables) using watch history (`sdk.profileHistory`), saved library (`sdk.savedItems`), explicit 👍/👎 feedback, server inventory (`ctx.services.library`), and TMDB metadata cached in SQLite (`ctx.services.tmdb.titleProfile` + `discover`).
+- **Watched means played**: history is read with `playedOnly` (saving a title stamps `lastWatched`). Saved titles shape taste
+  and may be recommended; they never seed a "Because you watched" row.
 - **Inactive** without `TMDB_API_KEY` (shared with `find`, `similar`, `collections`).
 - **Server** (`server/`):
   - `store.js`: SQLite schema (`foryou_titles`, `foryou_feedback`, `foryou_prefs`, `foryou_cache`) and profile bucket readers.
