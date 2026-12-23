@@ -100,7 +100,8 @@ function continueState(item, meta, now = Date.now()) {
     const eps = episodes(meta);
     if (!eps.length) return base;
     const watched = decodeWatched(st.watched, meta.videos.map((v) => v.id));
-    const currentDone = current && (progress >= FINISHED || (offset <= 1 && ((Number(st.flaggedWatched) || 0) > 0 || (Number(st.timesWatched) || 0) > 0)));
+    // flaggedWatched is about this episode; timesWatched counts the whole show, so it says nothing here
+    const currentDone = current && (progress >= FINISHED || (offset <= 1 && (Number(st.flaggedWatched) || 0) > 0));
     if (currentDone) watched.add(current);
     let furthest = -1;
     eps.forEach((v, i) => { if (watched.has(v.id)) furthest = i; });

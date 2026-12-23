@@ -63,6 +63,16 @@ test('finished: next up is the episode after the FURTHEST one watched, not after
     assert.deepEqual([r.next.id, r.next.season, r.next.episode, r.next.title], ['tt0386676:2:11', 2, 11, 'S2E11']);
 });
 
+test('after core moves on to the following episode, that one is still to be watched', () => {
+    const meta = officeMeta();
+    const ids = meta.videos.map((v) => v.id);
+    // leaving S2E3 in its credits, core sets video_id to S2E4 with offset 1 and flagged 0; timesWatched counts the whole show
+    const watched = encode(['tt0386676:2:2', 'tt0386676:2:3'], ids);
+    const r = U.continueState(series({ video_id: 'tt0386676:2:4', timeOffset: 1, duration: 1320000, flaggedWatched: 0, timesWatched: 9, watched }), meta, NOW);
+    assert.equal(r.mode, 'next');
+    assert.equal(r.next.id, 'tt0386676:2:4');
+});
+
 test('finished the last aired episode: upcoming with its air date; end of the show: done', () => {
     const meta = officeMeta();
     const ids = meta.videos.map((v) => v.id);
