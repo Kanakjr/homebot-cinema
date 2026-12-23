@@ -219,7 +219,8 @@ Shared rules:
 - **Ids in, facts looked up here.** The write tools take an IMDb id. Name and poster come from TMDB on our side, so invented
   text never enters the database. An unknown id, or a film passed to `follow_show`, is refused.
 - **Never returned:** emails, profile names, file names or paths, release names, stream links, watch history, the Locked folder
-  (it is not in the server library anyway).
+  (it is not in the server library anyway). Since 2026-12-23 watch history, continue watching and upcoming
+  episodes are returned when the link's own switch is on.
 - **Limits per login:** 60 calls per 10 minutes, 30 additions and 5 new follows a day.
 - **Audit:** `mcp.link`, `mcp.unlink`, `mcp.library.add`, `mcp.follow`, through `ctx.db.audit`.
 - **Kids profiles:** search and add go through the kids filter; `source: "server"`, `on_server` and `follow_show` are not

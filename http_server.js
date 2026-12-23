@@ -460,7 +460,7 @@ const plugins = loadPlugins({
         events: eventHub,
         services: {
             library, downloads: downloadsManager, sentinel: sentinelDaemon, quality: qualityStore, probeMany: swarmProbe.probeMany,
-            tmdb, region: tmdb.region, streamLinks, addons: readAddons,
+            tmdb, region: tmdb.region, streamLinks, addons: readAddons, upnext: upnextService,
         },
         dataPath: data_path,
         settings: pluginSettings,

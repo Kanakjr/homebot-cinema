@@ -195,6 +195,20 @@ function createUpNext({ raw, fetchImpl = fetch, now = Date.now, concurrency = 6 
         return wanted.map((id) => continueState(items.get(id), metas.get(id) || null, now()));
     }
 
+    /** The Continue watching row worked out from the synced library (the app picks it in the browser), newest first. */
+    async function continueWatching(profileId, { limit = 10 } = {}) {
+        const when = (it) => Date.parse(it._mtime || '') || 0;
+        const started = [...itemsById(buckets(profileId)).values()]
+            .filter((it) => (it.type === 'movie' || it.type === 'series') && (!it.removed || it.temp) && Number((it.state || {}).timeOffset) > 0)
+            .sort((a, b) => when(b) - when(a))
+            .slice(0, Math.min(40, limit * 2));
+        const states = await continueFor(profileId, started.map((it) => it._id));
+        return states
+            .map((s, i) => ({ ...s, type: started[i].type, name: started[i].name, lastWatched: (started[i].state || {}).lastWatched || null }))
+            .filter((s) => s.mode !== 'none' && s.mode !== 'done')
+            .slice(0, limit);
+    }
+
     async function upcoming(profileId, opts) {
         const items = [...itemsById(buckets(profileId)).values()];
         const recent = now() - 45 * DAY;
@@ -207,7 +221,7 @@ function createUpNext({ raw, fetchImpl = fetch, now = Date.now, concurrency = 6 
         return upcomingEpisodes(shows, metas, now(), opts);
     }
 
-    return { continueFor, upcoming, meta };
+    return { continueFor, continueWatching, upcoming, meta };
 }
 
 function registerUpNextRoutes(app, { upnext, requireProfile }) {

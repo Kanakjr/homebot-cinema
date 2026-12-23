@@ -1,8 +1,8 @@
 {
     "id": "mcp",
     "name": "AI assistants",
-    "description": "Talk to the server from Claude, Gemini or another assistant: search, chat about titles, save them, download them (MCP over HTTP, behind Cloudflare Access). Also needs the CF_ACCESS_AUD_PATHS environment variable.",
-    "version": "0.1.0",
+    "description": "Talk to the server from Claude, Gemini or another assistant: search, chat about titles, save them, download them, ask what to watch next (MCP over HTTP, behind Cloudflare Access). Also needs the CF_ACCESS_AUD_PATHS environment variable.",
+    "version": "0.2.0",
     "defaultEnabled": false,
     "env": [
         { "name": "TMDB_API_KEY", "required": true, "description": "TMDB v3 API key (free), shared with Smart filters." },

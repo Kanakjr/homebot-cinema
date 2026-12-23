@@ -1,6 +1,7 @@
 # AI assistants (MCP)
 
-Ask Claude, Gemini or another assistant to search, recommend, save and download titles on your server.
+Ask Claude, Gemini or another assistant to search, recommend, save and download titles on your server, and, if you allow it,
+what you are in the middle of, what airs next and what you have watched.
 
 Hostnames below are placeholders: `cinema-mcp.example.com` is a **second** hostname used only by assistants.
 
@@ -34,6 +35,14 @@ Switch the plugin on in Admin, Plugins (or `data/plugins.json`) and restart.
 ## 3. Link a profile
 
 In the app: Settings, **AI assistants**, *Link this profile*. Then switch on downloading or following if wanted.
+
+*Let it see what you watch* (off by default) allows `continue_watching`, `upcoming_episodes` and `watch_history`. What they
+return goes to the assistant's company as part of the chat. History is what the app's play log kept (30 s of real watching or
+more, `nowplaying` plugin) together with the synced library, so it also works without that plugin, with less detail. Titles
+only saved and Locked folder playback are not in it.
+
+An assistant that was connected before a tool was added may still show the old list: refresh the connector (do not remove and
+add it again, which can change a Gemini connector's address).
 
 ## 4. Connect the assistant
 

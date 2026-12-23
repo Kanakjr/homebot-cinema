@@ -21,6 +21,9 @@ function register(ctx, { now = () => Date.now() } = {}) {
         tmdb, links, now, raw: ctx.db.raw, db: ctx.db, adminFor: ctx.auth.adminFor, region: ctx.services.region,
         library: ctx.services.library, downloads: ctx.services.downloads, sentinel, quality: ctx.services.quality, probeMany: ctx.services.probeMany,
         fetchStreams: (type, videoId) => sentinel.fetchStreams(type, videoId),
+        upnext: ctx.services.upnext,
+        // optional, and looked up when called: it may load after this plugin
+        plays: () => (ctx.plugins.get('nowplaying') || {}).history,
         fetchMeta: async (type, imdbId) => ((await sentinel.fetchJson(`https://v3-cinemeta.strem.io/meta/${type}/${imdbId}.json`)) || {}).meta,
     });
 
@@ -63,7 +66,7 @@ function register(ctx, { now = () => Date.now() } = {}) {
         const link = links.get(req.login.email);
         return {
             url: ctx.config.get('MCP_URL', ''),
-            link: link ? { here: link.profile.id === req.profile.id, profileName: link.profile.name, canAdd: link.canAdd, canDownload: link.canDownload, canFollow: link.canFollow, lastUsedAt: link.lastUsedAt || null } : null,
+            link: link ? { here: link.profile.id === req.profile.id, profileName: link.profile.name, canAdd: link.canAdd, canDownload: link.canDownload, canFollow: link.canFollow, canHistory: link.canHistory, lastUsedAt: link.lastUsedAt || null } : null,
             isKid: !!req.profile.is_kid,
             mayFollow: !req.profile.is_kid && ctx.auth.adminFor(req.login.email, req.profile.id),
         };
@@ -73,11 +76,11 @@ function register(ctx, { now = () => Date.now() } = {}) {
 
     // requireProfile: a profile with a PIN has to be unlocked at this moment
     ctx.app.put(`${PATH}/link`, ctx.auth.requireLogin, appOnly, ctx.auth.requireProfile, (req, res) => {
-        const { canAdd = true, canDownload = false, canFollow = false } = req.body || {};
+        const { canAdd = true, canDownload = false, canFollow = false, canHistory = false } = req.body || {};
         if ((canDownload || canFollow) && req.profile.is_kid) return res.status(403).json({ error: 'kids_restricted' });
         if (canFollow && !ctx.auth.adminFor(req.login.email, req.profile.id)) return res.status(403).json({ error: 'admin_only' });
-        links.set(req.login.email, req.profile.id, { canAdd, canDownload, canFollow });
-        ctx.db.audit(req.login.email, req.profile.id, 'mcp.link', { canAdd: !!canAdd, canDownload: !!canDownload, canFollow: !!canFollow });
+        links.set(req.login.email, req.profile.id, { canAdd, canDownload, canFollow, canHistory });
+        ctx.db.audit(req.login.email, req.profile.id, 'mcp.link', { canAdd: !!canAdd, canDownload: !!canDownload, canFollow: !!canFollow, canHistory: !!canHistory });
         res.json(state(req));
     });
 

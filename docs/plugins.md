@@ -79,7 +79,7 @@ available to plugins that `require` it (`ctx.plugins.get(id)`). To stay inactive
 | `hooks.on(event, fn)` / `hooks.provide(name, fn)` | Extension points, below |
 | `events.emit(type)` / `emitScoped` / `onConnect` | Live-update hints and multiplexed per-login/per-target events on SSE `/api/events` |
 | `sdk` | `server/sdk.js` (below) |
-| `services.*` | `library`, `downloads`, `sentinel`, `quality`, `probeMany`, `tmdb`, `region`, `streamLinks` |
+| `services.*` | `library`, `downloads`, `sentinel`, `quality`, `probeMany`, `tmdb`, `region`, `streamLinks`, `addons`, `upnext` |
 | `config.get(NAME, default)`, `list`, `bool`, `int` | Env first, then `data/plugins.json` `settings.<id>` |
 | `dataDir()` | `data/plugin-data/<id>/`, created on first call |
 | `log.info/warn/error` | Tagged `[plugin:<id>]` |

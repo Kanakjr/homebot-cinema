@@ -23,7 +23,7 @@ const Settings = React.forwardRef((_props, ref) => {
 
     const link = state && state.link;
     const here = !!(link && link.here);
-    const save = (patch) => run('PUT', { canAdd: link ? link.canAdd : true, canDownload: here && link.canDownload, canFollow: here && link.canFollow, ...patch });
+    const save = (patch) => run('PUT', { canAdd: link ? link.canAdd : true, canDownload: here && link.canDownload, canFollow: here && link.canFollow, canHistory: here && link.canHistory, ...patch });
     const toggle = (label, key) => (
         <Option label={label}>
             <Toggle className={'toggle'} checked={!!link[key]} onClick={() => save({ [key]: !link[key] })} />
@@ -34,7 +34,8 @@ const Settings = React.forwardRef((_props, ref) => {
         <Section ref={ref} label={'AI assistants'}>
             <div className={styles['hint']}>
                 Connect Claude, Gemini or another assistant to search titles, talk about them and save them. What it looks up,
-                including titles saved in the linked profile, is sent to that assistant&apos;s company as part of your chat.
+                including titles saved in the linked profile and, if you switch it on, what you watch, is sent to that
+                assistant&apos;s company as part of your chat.
             </div>
             {state && state.url ? <div className={styles['hint']}>Connector address: <span className={styles['url']}>{state.url}</span></div> : null}
             {error ? <div className={styles['hint']}>{error}</div> : null}
@@ -46,6 +47,7 @@ const Settings = React.forwardRef((_props, ref) => {
                 </Option>
             ) : null}
             {here ? toggle('Let it save titles', 'canAdd') : null}
+            {here ? toggle('Let it see what you watch (continue watching, upcoming, history)', 'canHistory') : null}
             {here && !state.isKid ? toggle('Let it download to the server', 'canDownload') : null}
             {here && state.mayFollow ? toggle('Let it follow shows (downloads new episodes)', 'canFollow') : null}
         </Section>

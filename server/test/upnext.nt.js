@@ -120,3 +120,23 @@ test('routes: per profile, from the synced buckets, Cinemeta cached', async () =
         srv.close();
     }
 });
+
+test('continueWatching picks the started titles itself, newest first, with names', async () => {
+    const db = openDb(':memory:', ':memory:');
+    db.raw.prepare('INSERT INTO profiles (id, name, created_at) VALUES (1, \'P\', \'x\')').run();
+    const movie = (id, mtime, state, extra = {}) => ({ _id: id, type: 'movie', name: `Film ${id}`, _mtime: iso(mtime), state: { duration: 6000000, ...state }, ...extra });
+    db.raw.prepare('INSERT INTO profile_blobs (profile_id, key, json, updated_at) VALUES (1, \'library_recent\', ?, ?)').run(JSON.stringify({ items: {
+        tt1: movie('tt1', NOW - 3 * DAY, { timeOffset: 1200000 }),
+        tt2: movie('tt2', NOW - DAY, { timeOffset: 3000000 }, { removed: true, temp: true }),
+        tt3: movie('tt3', NOW, { timeOffset: 0 }),
+        tt4: movie('tt4', NOW, { timeOffset: 3000000 }, { removed: true }),
+        tt5: movie('tt5', NOW, { timeOffset: 5900000 }),
+    } }), iso(NOW));
+    const upnext = U.createUpNext({ raw: db.raw, fetchImpl: async () => { throw new Error('movies need no metadata'); }, now: () => NOW });
+    const items = await upnext.continueWatching(1);
+    // not started, deleted by the user, and finished are left out; watched-without-saving stays
+    assert.deepEqual(items.map((i) => [i.id, i.name, i.mode]), [['tt2', 'Film tt2', 'resume'], ['tt1', 'Film tt1', 'resume']]);
+    assert.equal(items[0].remainingMs, 3000000);
+    assert.equal((await upnext.continueWatching(1, { limit: 1 })).length, 1);
+    assert.deepEqual(await upnext.continueWatching(2), []);
+});

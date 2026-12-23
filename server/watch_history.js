@@ -4,17 +4,24 @@
 
 const ID_RE = /^tt\d+$/;
 
+// Saving a title stamps lastWatched too, so a date alone does not mean it was ever played.
+const PLAYED_MS = 30 * 1000;
+const wasPlayed = (st) => (Number(st.timesWatched) || 0) > 0 || (Number(st.flaggedWatched) || 0) > 0
+    || Math.max(Number(st.overallTimeWatched) || 0, Number(st.timeWatched) || 0, Number(st.timeOffset) || 0) >= PLAYED_MS;
+
 /**
  * Watch history from the two stremio-core buckets the browser syncs ("library" = saved titles, "library_recent" = recently watched).
  * Newest first. `finished` / `progress` describe the last movie or episode watched.
+ * playedOnly: only what shows real signs of play, including titles watched without saving them (the app keeps those as removed).
  */
-function parseHistory(buckets, limit = 40) {
+function parseHistory(buckets, limit = 40, { playedOnly = false } = {}) {
     const byId = new Map();
     for (const bucket of buckets || []) {
         const items = bucket && bucket.items && typeof bucket.items === 'object' ? bucket.items : {};
         for (const raw of Object.values(items)) {
-            if (!raw || raw.removed || !ID_RE.test(String(raw._id)) || (raw.type !== 'movie' && raw.type !== 'series')) continue;
+            if (!raw || (raw.removed && !(playedOnly && raw.temp)) || !ID_RE.test(String(raw._id)) || (raw.type !== 'movie' && raw.type !== 'series')) continue;
             const st = raw.state || {};
+            if (playedOnly && !wasPlayed(st)) continue;
             const last = Date.parse(st.lastWatched || '');
             if (!Number.isFinite(last)) continue;
             const m = typeof st.video_id === 'string' ? /^tt\d+:(\d+):(\d+)$/.exec(st.video_id) : null;
@@ -34,14 +41,14 @@ function parseHistory(buckets, limit = 40) {
 }
 
 /** History of one profile read from the profile_blobs table. */
-function profileHistory(raw, profileId, limit) {
+function profileHistory(raw, profileId, limit, options) {
     const getBlob = raw.prepare('SELECT json FROM profile_blobs WHERE profile_id = ? AND key = ?');
     const read = (key) => {
         const row = getBlob.get(profileId, key);
         if (!row) return null;
         try { return JSON.parse(row.json); } catch (_) { return null; }
     };
-    return parseHistory([read('library'), read('library_recent')], limit);
+    return parseHistory([read('library'), read('library_recent')], limit, options);
 }
 
 module.exports = { parseHistory, profileHistory };

@@ -12,7 +12,7 @@ const { createContextFactory } = require('./context');
  * fakeCtx({ id, app, db, services, env, settings, login }) -> { ctx, hooks, disabled(), events }
  * login: what requireLogin/requireAdmin/requireProfile put on req (default an admin).
  */
-function fakeCtx({ id = 'test', app, db, services = {}, env = {}, settings = {}, login = { email: 'admin@example.com', isAdmin: true }, profile = { id: 1, name: 'Owner', isKid: false }, adminFor, boundPaths = [] } = {}) {
+function fakeCtx({ id = 'test', app, db, services = {}, plugins = {}, env = {}, settings = {}, login = { email: 'admin@example.com', isAdmin: true }, profile = { id: 1, name: 'Owner', isKid: false }, adminFor, boundPaths = [] } = {}) {
     const hooks = createHooks({ log: { warn: () => {} } });
     const events = [];
     const pass = (req, _res, next) => { req.login = login; req.profile = profile; next(); };
@@ -31,7 +31,7 @@ function fakeCtx({ id = 'test', app, db, services = {}, env = {}, settings = {},
         },
         log: { info: () => {}, warn: () => {}, error: () => {} },
     });
-    const ctx = makeCtx({ id, root: dataPath, manifest: { name: id } }, { disable: (r) => { reason = r; }, get: () => undefined });
+    const ctx = makeCtx({ id, root: dataPath, manifest: { name: id } }, { disable: (r) => { reason = r; }, get: (other) => plugins[other] });
     return { ctx, hooks, events, scopedEvents, connectListeners, dataPath, disabled: () => reason };
 }
 

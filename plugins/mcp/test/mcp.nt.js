@@ -8,13 +8,15 @@ const { openDb } = require('../../../server/db');
 const { savedItems, saveItem } = require('../../../server/sdk');
 const { fakeCtx } = require('../../../server/plugins/testing');
 const { register } = require('../server');
+const { MIGRATIONS } = require('../server/links');
+const { createUpNext } = require('../../../server/upnext');
 const { DEFINITIONS } = require('../server/tools');
 const { BUILTIN, normalizeProfile } = require('../../../server/grabber/quality');
 
 const EMAIL = 'member@example.com';
 const NOW = Date.parse('2026-12-10T12:00:00Z');
 
-async function boot({ isAdmin = false, env = {}, boundTo = '/api/mcp', releases = 1 } = {}) {
+async function boot({ isAdmin = false, env = {}, boundTo = '/api/mcp', releases = 1, playLog = true } = {}) {
     const db = openDb(':memory:', ':memory:');
     db.raw.prepare('INSERT INTO profiles (id, name, is_kid, created_at) VALUES (1, \'Secret Name\', 0, \'x\'), (2, \'Junior\', 1, \'x\')').run();
     const clock = { t: NOW };
@@ -63,12 +65,24 @@ async function boot({ isAdmin = false, env = {}, boundTo = '/api/mcp', releases 
     const config = normalizeProfile(BUILTIN.find((b) => b.key === 'hd-balanced').config);
     const quality = { getDefault: () => ({ id: 1, name: config.name, config }), list: () => [] };
 
+    // the play log of the nowplaying plugin, in the shape of its history(); only ever asked for one profile
+    const plays = [];
+    const asked = [];
+    const history = { history: ({ profileId }) => { asked.push(profileId); return { items: plays.filter((p) => p.profileId === profileId) }; } };
+    const cinemeta = { id: 'tt200', name: 'A Show', videos: [
+        { id: 'tt200:1:1', season: 1, episode: 1, name: 'One', released: '2026-12-01T00:00:00Z' },
+        { id: 'tt200:1:2', season: 1, episode: 2, name: 'Two', released: '2026-12-08T00:00:00Z' },
+        { id: 'tt200:1:3', season: 1, episode: 3, name: 'Three', released: '2026-12-15T00:00:00Z' },
+    ] };
+    const upnext = createUpNext({ raw: db.raw, fetchImpl: async () => ({ ok: true, json: async () => ({ meta: cinemeta }) }), now: () => clock.t });
+
     const app = express();
     app.use(express.json());
     const login = { email: EMAIL, isAdmin, ...(boundTo ? { boundTo } : {}) };
     const { ctx, disabled, dataPath } = fakeCtx({
         id: 'mcp', app, db, login,
-        services: { tmdb, library, downloads, sentinel, quality, region: 'IN', probeMany: undefined },
+        services: { tmdb, library, downloads, sentinel, quality, region: 'IN', probeMany: undefined, upnext },
+        plugins: playLog ? { nowplaying: { history } } : {},
         env, boundPaths: ['/api/mcp'],
         adminFor: (_email, profileId) => isAdmin && profileId === 1,
     });
@@ -102,7 +116,7 @@ async function boot({ isAdmin = false, env = {}, boundTo = '/api/mcp', releases 
         return r;
     };
     const saved = (p = 1) => savedItems(db.raw, p).map((i) => i._id);
-    return { db, http, rpc, tool, link, saved, queued, records, monitored, onDisk, clock, login, disabled, dataPath, close: () => srv.close() };
+    return { db, http, rpc, tool, link, saved, queued, records, monitored, onDisk, plays, asked, clock, login, disabled, dataPath, close: () => srv.close() };
 }
 
 const start = async (t, opts) => { const b = await boot(opts); t.after(b.close); return b; };
@@ -291,4 +305,116 @@ test('a kids profile: filtered, and no server list, downloads or following', asy
     assert.equal((await s.tool('list_library', { source: 'server' })).error, 'not_for_kids_profile');
     assert.deepEqual(s.saved(2), ['tt300']);
     assert.equal(saveItem(s.db.raw, 2, { id: 'tt300', type: 'movie', name: 'A Cartoon' }, NOW), 'already_saved');
+});
+
+const DAY = 24 * 3600 * 1000;
+const ago = (days) => new Date(NOW - days * DAY).toISOString();
+const WATCHING = ['continue_watching', 'upcoming_episodes', 'watch_history'];
+const sync = (s, items, profileId = 1) => s.db.raw.prepare('INSERT OR REPLACE INTO profile_blobs (profile_id, key, json, updated_at) VALUES (?, \'library_recent\', ?, ?)')
+    .run(profileId, JSON.stringify({ items: Object.fromEntries(items.map((i) => [i._id, i])) }), ago(0));
+const film = (id, name, days, state, extra = {}) => ({ _id: id, type: 'movie', name, _mtime: ago(days), state: { lastWatched: ago(days), duration: 6000000, ...state }, ...extra });
+const play = (over) => ({ profileId: 1, type: 'movie', season: null, episode: null, watchedMs: 0, login: EMAIL, profile: 'Secret Name', device: 'macOS', title: 'Secret.Release.mkv', ...over });
+
+test('watching activity is off until its own switch is on', async (t) => {
+    const s = await boot();
+    t.after(s.close);
+    await s.link();
+    for (const name of WATCHING) assert.equal((await s.tool(name)).error, 'not_allowed', name);
+    await s.link({ canHistory: true });
+    for (const name of WATCHING) assert.equal((await s.tool(name)).isError, false, name);
+    assert.equal((await s.http('GET', '/api/mcp/link')).json.link, undefined, 'the settings routes are not for assistants');
+});
+
+test('a link made before the switch existed keeps its permissions, with watching off', () => {
+    const db = openDb(':memory:', ':memory:');
+    db.raw.prepare('INSERT INTO profiles (id, name, created_at) VALUES (1, \'P\', \'x\')').run();
+    db.migratePlugin('mcp', MIGRATIONS.slice(0, 1));
+    db.raw.prepare('INSERT INTO mcp_links (email, profile_id, can_add, can_download, can_follow, pin_mark, created_at) VALUES (?, 1, 1, 1, 0, \'\', 1)').run(EMAIL);
+    db.migratePlugin('mcp', MIGRATIONS);
+    const row = db.raw.prepare('SELECT can_add, can_download, can_follow, can_history FROM mcp_links').get();
+    assert.deepEqual({ ...row }, { can_add: 1, can_download: 1, can_follow: 0, can_history: 0 });
+});
+
+test('continue watching: resume, the next episode, and what has not aired', async (t) => {
+    const s = await boot();
+    t.after(s.close);
+    await s.link({ canHistory: true });
+    s.onDisk.episodes.push('tt200:1:2');
+    sync(s, [
+        film('tt100', 'A Film', 2, { timeOffset: 1800000 }, { removed: true, temp: true }),
+        film('tt300', 'Only Saved', 0, { timeOffset: 0 }),
+        { _id: 'tt200', type: 'series', name: 'A Show', _mtime: ago(1), state: { lastWatched: ago(1), video_id: 'tt200:1:1', timeOffset: 1, duration: 1320000, flaggedWatched: 1 } },
+    ]);
+    const { titles } = await s.tool('continue_watching');
+    assert.deepEqual(titles.map((x) => [x.imdb_id, x.status]), [['tt200', 'next_episode'], ['tt100', 'resume']]);
+    assert.equal(titles[0].season, 1);
+    assert.equal(titles[0].episode, 2);
+    assert.equal(titles[0].episode_title, 'Two');
+    assert.equal(titles[0].on_server, true);
+    assert.equal(titles[1].minutes_left, 70);
+    assert.equal(titles[1].on_server, false);
+
+    s.clock.t = Date.parse('2026-12-07T12:00:00Z');
+    assert.equal((await s.tool('continue_watching')).titles.find((x) => x.imdb_id === 'tt200').status, 'not_aired_yet');
+});
+
+test('upcoming episodes come from the profile\'s own shows', async (t) => {
+    const s = await boot();
+    t.after(s.close);
+    await s.link({ canHistory: true });
+    assert.deepEqual((await s.tool('upcoming_episodes')).episodes, []);
+    sync(s, [{ _id: 'tt200', type: 'series', name: 'A Show', _mtime: ago(0), state: {} }]);
+    const { episodes } = await s.tool('upcoming_episodes');
+    assert.deepEqual(episodes.map((e) => [e.episode, e.aired, e.on_server]), [[3, false, false]]);
+});
+
+test('watch history: real plays only, this profile only, and nothing about files or people', async (t) => {
+    const s = await boot();
+    t.after(s.close);
+    await s.link({ canHistory: true });
+    sync(s, [
+        film('tt300', 'Only Saved', 0, { timeOffset: 0, overallTimeWatched: 0 }),
+        film('tt400', 'Seen On A Phone', 20, { overallTimeWatched: 5400000, flaggedWatched: 1 }, { removed: true, temp: true }),
+        // the library already points at the following episode, half an hour into the same sitting
+        { _id: 'tt200', type: 'series', name: 'A Show', _mtime: ago(1), state: { lastWatched: new Date(NOW - DAY + 1800000).toISOString(), video_id: 'tt200:1:3', overallTimeWatched: 2000000 } },
+    ]);
+    sync(s, [film('tt900', 'Someone Else\'s', 0, { overallTimeWatched: 5400000 })], 2);
+    s.plays.push(
+        play({ metaId: 'tt200', type: 'series', name: 'A Show', season: 1, episode: 2, startedAt: ago(1), watchedMs: 1200000 }),
+        play({ metaId: 'tt200', type: 'series', name: 'A Show', season: 1, episode: 1, startedAt: ago(8), watchedMs: 1200000 }),
+        play({ metaId: 'lf_7', name: 'Secret.Release.2020', startedAt: ago(0) }),
+        play({ profileId: 2, metaId: 'tt901', name: 'Someone Else\'s', startedAt: ago(0) }),
+    );
+
+    const res = await s.tool('watch_history');
+    assert.deepEqual(res.titles.map((x) => x.imdb_id), ['tt200', 'tt400']);
+    assert.deepEqual(res.titles[0].episodes_played, ['S01E02', 'S01E01']);
+    assert.equal(res.titles[0].episode, 2);
+    assert.equal(res.titles[0].minutes_watched, 40);
+    assert.equal(res.titles[1].finished, true);
+    assert.ok(s.asked.length && s.asked.every((id) => id === 1), 'the play log is only asked for the linked profile');
+    assert.doesNotMatch(JSON.stringify(res), /Secret|macOS|member@|Someone/);
+
+    assert.deepEqual((await s.tool('watch_history', { days: 7 })).titles.map((x) => x.imdb_id), ['tt200']);
+    assert.deepEqual((await s.tool('watch_history', { type: 'movie' })).titles.map((x) => x.imdb_id), ['tt400']);
+    assert.deepEqual((await s.tool('watch_history', { query: 'phone' })).titles.map((x) => x.imdb_id), ['tt400']);
+    assert.equal((await s.tool('watch_history', { limit: 1 })).total, 2);
+});
+
+test('watch history works without the play log', async (t) => {
+    const s = await boot({ playLog: false });
+    t.after(s.close);
+    await s.link({ canHistory: true });
+    sync(s, [film('tt100', 'A Film', 1, { overallTimeWatched: 600000 })]);
+    assert.deepEqual((await s.tool('watch_history')).titles.map((x) => x.imdb_id), ['tt100']);
+});
+
+test('a kids profile sees its own watching, not what the server holds', async (t) => {
+    const s = await boot();
+    t.after(s.close);
+    await s.link({ canHistory: true }, 2);
+    sync(s, [film('tt300', 'A Cartoon', 1, { timeOffset: 600000 })], 2);
+    const { titles } = await s.tool('continue_watching');
+    assert.deepEqual(titles.map((x) => x.imdb_id), ['tt300']);
+    assert.ok(!('on_server' in titles[0]));
 });

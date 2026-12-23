@@ -1,14 +1,18 @@
 'use strict';
 // The tools an assistant gets. Everything here acts for the profile linked to the login.
-// Never returned: emails, profile names, file names or paths, release names, stream links, watch history.
+// Never returned: emails, profile names, devices, file names or paths, release names, stream links.
+// What the profile watches is returned only when its own switch is on.
 
-const { kidSafe, chooseRelease, queueRelease, cleanStream, savedItems, saveItem, scopeLabel } = require('../../../server/sdk');
+const { kidSafe, chooseRelease, queueRelease, cleanStream, savedItems, saveItem, scopeLabel, profileHistory } = require('../../../server/sdk');
 
 const ID_RE = /^tt\d{1,10}$/;
 const SORTS = ['rating', 'popularity', 'votes', 'newest'];
 const MAX_STREAMS = 400;
 const MAX_SEASONS = 3;
 const LIMITS = { add: 30, download: 10, follow: 5 };
+const DAY = 24 * 3600 * 1000;
+const SAME_PLAY = 6 * 3600 * 1000;
+const STATUS = { resume: 'resume', next: 'next_episode', upcoming: 'not_aired_yet' };
 
 const pad = (n) => String(n).padStart(2, '0');
 const short = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -40,14 +44,17 @@ const DEFINITIONS = [
     { name: 'get_title', title: 'Title details', description: 'Facts about one title: overview, genres, rating, seasons, next episode, where it streams, and what the home server has of it.', inputSchema: object({ imdb_id: IMDB, type: TYPE }, ['imdb_id']), annotations: read(true) },
     { name: 'list_library', title: 'List the library', description: 'source "profile": titles saved in the linked profile. source "server": titles downloaded on the home server.', inputSchema: object({ source: str('profile (default) or server', { enum: ['profile', 'server'] }), query: str('Filter by name'), type: TYPE, limit: int('1-100, default 25'), offset: int('For the next page') }), annotations: read(false) },
     { name: 'get_downloads', title: 'Downloads', description: 'What is downloading now, what finished recently, and the free disk space.', inputSchema: object({}), annotations: read(false) },
+    { name: 'continue_watching', title: 'Continue watching', description: 'What the linked profile is in the middle of: where to resume, or the next episode after the last one watched.', inputSchema: object({ limit: int('1-20, default 10') }), annotations: read(true) },
+    { name: 'upcoming_episodes', title: 'Upcoming episodes', description: 'Episodes airing in the next two weeks (or in the last day) of shows the linked profile watches or saved.', inputSchema: object({}), annotations: read(true) },
+    { name: 'watch_history', title: 'Watch history', description: 'What the linked profile has watched (or marked as watched), newest first, with the episodes. Titles only saved are not listed.', inputSchema: object({ days: int('Only the last N days'), query: str('Filter by name'), type: TYPE, limit: int('1-50, default 20') }), annotations: read(false) },
     { name: 'add_to_library', title: 'Save to library', description: 'Save a title to the library. Does not download anything.', inputSchema: object({ imdb_id: IMDB, type: TYPE }, ['imdb_id', 'type']), annotations: write(false) },
     { name: 'download_title', title: 'Download', description: 'Download one movie, or one episode of a series, to the home server and keep it. Uses disk space: ask the user first. For whole seasons or new episodes use follow_show.', inputSchema: object({ imdb_id: IMDB, type: TYPE, season: int('Series only'), episode: int('Series only'), quality_profile: str('A quality profile by name; omit for the default') }, ['imdb_id', 'type']), annotations: write(true) },
     { name: 'follow_show', title: 'Follow a show', description: 'Download episodes of a series automatically (admin only). Without "seasons": only episodes that air from now on. With "seasons": those whole seasons; the first call only counts the episodes, and nothing starts until you call again with confirm: true after asking the user.', inputSchema: object({ imdb_id: IMDB, seasons: { type: 'array', items: { type: 'integer' }, maxItems: MAX_SEASONS }, confirm: { type: 'boolean' } }, ['imdb_id']), annotations: write(true) },
 ];
 
-const INSTRUCTIONS = 'HomeBot Cinema is the household\'s own media server. Use the IMDb ids that search and discovery return. "Save" (add_to_library) only bookmarks a title; "download" fetches it to the server. Ask the user before downloading or following anything.';
+const INSTRUCTIONS = 'HomeBot Cinema is the household\'s own media server. Use the IMDb ids that search and discovery return. "Save" (add_to_library) only bookmarks a title; "download" fetches it to the server. Ask the user before downloading or following anything. For what they are watching, what comes next and what they watched, use continue_watching, upcoming_episodes and watch_history.';
 
-function createTools({ tmdb, library, downloads, sentinel, quality, probeMany, raw, db, links, adminFor, fetchMeta, fetchStreams, region = 'IN', now = () => Date.now() }) {
+function createTools({ tmdb, library, downloads, sentinel, quality, probeMany, raw, db, links, adminFor, fetchMeta, fetchStreams, upnext, plays, region = 'IN', now = () => Date.now() }) {
     const inFlight = new Set();
 
     const adultOnly = (who) => { if (who.link.profile.isKid) fail('not_for_kids_profile', 'This is not available for a kids profile.'); };
@@ -181,6 +188,100 @@ function createTools({ tmdb, library, downloads, sentinel, quality, probeMany, r
         return { active: rows(list.active, 10), recently_completed: rows(list.completed, 5), ...(list.disk ? { free_gb: list.disk.freeGB } : {}) };
     }
 
+    // what somebody watches goes to the assistant's company as part of the chat, so it has its own switch
+    const mayWatch = (who) => allowed(who, 'canHistory', 'Watching activity is switched off for this assistant. Turn on "Let it see what you watch" in Settings, AI assistants.');
+
+    // whether the server holds a movie or this episode (a kids profile is not told)
+    function serverFlag(who) {
+        if (who.link.profile.isKid) return () => ({});
+        const episodeIds = new Set(library.episodeIds());
+        return (id, videoId) => ({ on_server: videoId && videoId !== id ? episodeIds.has(videoId) : !!(library.getByImdb(id) || {}).fileCount });
+    }
+
+    async function continueWatching(a, who) {
+        mayWatch(who);
+        const items = await upnext.continueWatching(who.link.profile.id, { limit: clamp(a.limit, 1, 20) || 10 });
+        const flag = serverFlag(who);
+        return {
+            titles: items.map((i) => ({
+                imdb_id: i.id, type: i.type, title: short(i.name, 120), status: STATUS[i.mode],
+                ...(i.season === null || i.season === undefined ? {} : { season: i.season, episode: i.episode }),
+                ...(i.next && i.next.title ? { episode_title: i.next.title } : {}),
+                ...(i.mode === 'resume' ? { minutes_left: Math.round(i.remainingMs / 60000), progress_pct: Math.round(i.progress * 100) } : {}),
+                ...(i.mode === 'upcoming' && i.next.released ? { airs: i.next.released } : {}),
+                ...(i.lastWatched ? { last_watched: i.lastWatched } : {}),
+                ...flag(i.id, i.videoId),
+            })),
+        };
+    }
+
+    async function upcomingEpisodes(_a, who) {
+        mayWatch(who);
+        const items = await upnext.upcoming(who.link.profile.id);
+        const flag = serverFlag(who);
+        return {
+            episodes: items.map((e) => ({
+                imdb_id: e.metaId, title: short(e.name, 120), season: e.season, episode: e.episode,
+                ...(e.title ? { episode_title: e.title } : {}), airs: e.released, aired: Date.parse(e.released) <= now(), ...flag(e.metaId, e.videoId),
+            })),
+        };
+    }
+
+    function watchHistory(a, who) {
+        mayWatch(who);
+        const profileId = who.link.profile.id;
+        const days = clamp(a.days, 1, 3650);
+        const since = days ? now() - days * DAY : 0;
+        const byId = new Map();
+        const entry = (id, type) => {
+            if (!byId.has(id)) byId.set(id, { id, type, title: '', at: 0, ms: 0, season: null, episode: null, episodes: new Set(), finished: null });
+            return byId.get(id);
+        };
+        const tag = (season, episode) => (season === null || season === undefined || episode === null || episode === undefined ? null : `S${pad(season)}E${pad(episode)}`);
+
+        // the app's play log (30 s of real watching or more), newest first. Always with the profile: without one it is everyone's
+        const log = plays ? plays() : null;
+        for (const p of log ? log.history({ profileId, limit: 1000 }).items : []) {
+            const at = Date.parse(p.startedAt);
+            // no IMDb id: a file opened by hand, whose name can be a release name
+            if (!ID_RE.test(String(p.metaId)) || !kindOf(p.type) || !(at >= since)) continue;
+            const e = entry(p.metaId, p.type);
+            e.title = e.title || p.name;
+            e.ms += Number(p.watchedMs) || 0;
+            if (tag(p.season, p.episode)) e.episodes.add(tag(p.season, p.episode));
+            if (at > e.at) Object.assign(e, { at, season: p.season, episode: p.episode });
+        }
+        // and the synced library, which also has what was played on a device that does not report plays
+        for (const h of profileHistory(raw, profileId, 1000, { playedOnly: true })) {
+            if (h.lastWatched < since) continue;
+            const e = entry(h.id, h.type);
+            e.title = h.name || e.title;
+            // the library is stamped all through a play and may already point at the following episode, so the log's
+            // episode stands unless the library saw a clearly later play
+            if (h.lastWatched > e.at) {
+                if (e.season === null || h.lastWatched - e.at > SAME_PLAY) Object.assign(e, { season: h.season, episode: h.episode });
+                e.at = h.lastWatched;
+            }
+            if (h.season === e.season && h.episode === e.episode) e.finished = h.finished;
+        }
+
+        const query = short(a.query, 60).toLowerCase();
+        const type = kindOf(a.type);
+        const items = [...byId.values()]
+            .filter((e) => (!type || e.type === type) && (!query || String(e.title).toLowerCase().includes(query)))
+            .sort((x, y) => y.at - x.at);
+        return {
+            total: items.length,
+            titles: items.slice(0, clamp(a.limit, 1, 50) || 20).map((e) => ({
+                imdb_id: e.id, type: e.type, title: short(e.title, 120), last_watched: new Date(e.at).toISOString(),
+                ...(tag(e.season, e.episode) ? { season: e.season, episode: e.episode } : {}),
+                ...(e.episodes.size ? { episodes_played: [...e.episodes].slice(0, 10) } : {}),
+                ...(e.ms >= 60000 ? { minutes_watched: Math.round(e.ms / 60000) } : {}),
+                ...(e.finished === null ? {} : { finished: e.finished }),
+            })),
+        };
+    }
+
     async function addToLibrary(a, who) {
         allowed(who, 'canAdd', 'Saving titles is switched off for this assistant (Settings, AI assistants).');
         const id = imdbId(a);
@@ -296,7 +397,9 @@ function createTools({ tmdb, library, downloads, sentinel, quality, probeMany, r
 
     const handlers = {
         search_titles: searchTitles, discover_titles: discoverTitles, similar_titles: similarTitles, get_title: getTitle,
-        list_library: listLibrary, get_downloads: getDownloads, add_to_library: addToLibrary, download_title: downloadTitle, follow_show: followShow,
+        list_library: listLibrary, get_downloads: getDownloads,
+        continue_watching: continueWatching, upcoming_episodes: upcomingEpisodes, watch_history: watchHistory,
+        add_to_library: addToLibrary, download_title: downloadTitle, follow_show: followShow,
     };
 
     /** Runs one tool for a login: { result, isError }. A refusal says why in one sentence; other failures stay vague. */
