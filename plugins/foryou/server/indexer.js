@@ -176,11 +176,12 @@ function createIndexer({ tmdb, library, store, now = () => Date.now(), log = { w
         // 2. candidates per lane
         const queries = LANES.filter((l) => base.lanes[l.id]).flatMap((l) => l.discover.map((q) => ({ ...q, lane: l.id })));
         const tagged = {};
+        const partial = new Set(); // lanes with a failed query: what was found for them before stays
         await runLimited(queries, 3, ({ lane, tag, ...q }) => attempt(async () => {
             const known = new Set([...genres.byKey.entries()].filter(([k]) => k.startsWith(`${q.type}:`)).map(([, name]) => name));
             if ((q.genres || []).some((g) => !known.has(g))) return; // TMDB renamed or dropped a genre
             for (const page of [1, 2]) {
-                const res = await tmdb.discover({ ...q, page });
+                const res = await tmdb.discover({ ...q, page }).catch((e) => { partial.add(lane); throw e; });
                 if (!res || !Array.isArray(res.items)) continue;
                 store.upsertBasicItems(res.items, genres.byKey);
                 if (tag) tagged[lane] = [...(tagged[lane] || []), ...res.items.map((i) => i.id)];
@@ -196,7 +197,7 @@ function createIndexer({ tmdb, library, store, now = () => Date.now(), log = { w
         }));
 
         await attempt(() => refreshTrending(genres));
-        return { peopleTitles, tagged, failed };
+        return { peopleTitles, tagged, partial: [...partial], failed };
     }
 
     /** Index what a base profile needs. Safe to call often: one run per profile at a time, fresh data is not fetched again. */
@@ -205,7 +206,13 @@ function createIndexer({ tmdb, library, store, now = () => Date.now(), log = { w
         const entry = store.getBase(profileId);
         if (!entry) return Promise.resolve();
         const task = prime(entry.base)
-            .then((primed) => store.setPrimed(profileId, entry.updatedAt, { ...entry.primed, ...primed }))
+            .then(({ partial, ...primed }) => {
+                // a failed fetch never erases an earlier result
+                const before = entry.primed.tagged || {};
+                for (const lane of partial) primed.tagged[lane] = [...new Set([...(before[lane] || []), ...(primed.tagged[lane] || [])])];
+                primed.peopleTitles = { ...entry.primed.peopleTitles, ...primed.peopleTitles };
+                store.setPrimed(profileId, entry.updatedAt, primed);
+            })
             .catch((e) => log.warn(`taste profile indexing failed: ${e.message}`))
             .finally(() => priming.delete(profileId));
         priming.set(profileId, task);

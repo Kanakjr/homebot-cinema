@@ -33,6 +33,10 @@ function world() {
     const reality = title('Hot Reality', ['Reality'], { year: 2026 });
     const favourite = title('Favourite Detective', G.crime, { recs: crime.slice(0, 6).map((c) => c.id) });
     const want = title('Wanted Show', G.crime);
+    anime.forEach((a, i) => {
+        a.keywords = [{ name: 'shonen' }, { name: `arc ${i % 3}` }];
+        a.recs = [1, 2, 3, 4, 5].map((n) => anime[(i + n) % anime.length].id);
+    });
     const pool = [...anime, ...crime, ...comedy, ...hot, reality, favourite, want];
     const base = normalizeBase({
         answers: { never: ['reality'], trending: 0.2, languages: ['en', 'ja'] },
@@ -65,10 +69,18 @@ test('a like or two does not move the page', () => {
 test('many likes shift a lane, within a cap, and never reorder or add rows', () => {
     const { input, anime } = world();
     const before = buildCuratedRows(input);
-    const after = buildCuratedRows({ ...input, feedbackMap: likes(anime) });
+    // half of them: liked titles leave Top Picks, so there must be others left to take the bigger share
+    const after = buildCuratedRows({ ...input, feedbackMap: likes(anime.slice(0, 15)) });
     assert.deepEqual(after.rows.map((r) => r.id), before.rows.map((r) => r.id));
     assert.ok(share(top(after), 'Anime') > share(top(before), 'Anime'));
     assert.ok(share(top(after), 'Crime') >= 4, 'the strongest taste stays strong');
+});
+
+test('a liked title stays out of top picks', () => {
+    const { input, anime } = world();
+    const first = top(buildCuratedRows(input))[0];
+    const liked = [...anime, ...input.pool].find((t) => t.id === first.id);
+    assert.ok(!top(buildCuratedRows({ ...input, feedbackMap: likes([liked]) })).some((i) => i.id === first.id));
 });
 
 test('top picks: one in five is trending, skips apply to it, favourites and the watchlist are kept out', () => {
@@ -132,6 +144,12 @@ test('routes: the base is per profile, loads a seed file once, and is not offere
         active = { id: 2, name: 'B', is_kid: 0 };
         assert.equal((await get()).base, null);
         assert.equal((await put({ lanes: { comedy: 1 } })).status, 200);
+        const rows = async () => (await fetch(url.replace('/base', '/rows?scope=full'))).json();
+        await indexer.primeProfile(2);
+        assert.equal((await rows()).building, false);
+        // a day later the index is refreshed behind the page, without telling it to reload
+        db.raw.prepare('UPDATE foryou_base SET primed_at = 1 WHERE profile_id = 2').run();
+        assert.equal((await rows()).building, false);
         await indexer.primeProfile(2);
         assert.deepEqual((await get()).base.lanes, { comedy: 1 });
         active = { id: 1, name: 'A', is_kid: 0 };

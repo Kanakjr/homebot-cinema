@@ -52,7 +52,8 @@ function matchesLane(lane, item, genres, keywords) {
 function anchorGraph(base, titlesById) {
     const edges = new Map(); // imdb id -> Map(lane id -> [favourite names])
     // "want to watch" is not taste yet: it shapes a lane only when the profile says which one
-    for (const anchor of [...base.anchors, ...base.wants.filter((w) => w.lane)]) {
+    // an allowed exception (a reality show in a profile that skips reality) is a favourite, not a kind of thing to find more of
+    for (const anchor of [...base.anchors, ...base.wants.filter((w) => w.lane)].filter((t) => !base.allow.includes(t.id))) {
         const meta = titlesById.get(anchor.id);
         if (!meta) continue;
         const genres = genreNames(meta);
@@ -87,7 +88,7 @@ function blockedBy(base, item, genres, keywords, { trending = false } = {}) {
         if (a.hindi === 'none' && item.language === 'hi') return 'language';
         const listed = item.language === 'hi' ? a.hindi === 'all' : a.languages.includes(item.language);
         // Hindi and other Indian titles: only the big ones unless asked for more. TMDB has few votes on them, so the bar is low.
-        const big = item.type === 'series' ? item.votes >= 80 && item.rating >= 7 : item.votes >= 400 && item.rating >= 6.8;
+        const big = item.type === 'series' ? item.votes >= 150 && item.rating >= 7 : item.votes >= 400 && item.rating >= 6.8;
         if (!listed && !big && !(trending && item.language === 'hi')) return 'small-indian';
     } else if (item.language && !a.languages.includes(item.language) && item.votes < (trending ? 200 : 1500)) {
         return 'language';
@@ -234,7 +235,7 @@ function topPicks(scored, trending, env) {
     let romance = 0;
     let own = 0;
     // on a shared screen horror keeps its own row but stays out of the first one
-    const free = (c) => !used.has(c.id) && !(c.romance && romance >= 1) && !(base.answers.scope === 'shared' && c.genres.includes('Horror'));
+    const free = (c) => !used.has(c.id) && !c.feedback && !(c.romance && romance >= 1) && !(base.answers.scope === 'shared' && c.genres.includes('Horror'));
     const take = (c) => {
         used.add(c.id);
         if (c.romance) romance++;

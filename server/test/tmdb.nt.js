@@ -154,3 +154,40 @@ test('titleProfile returns rich genres, keywords, directors, cast, and IMDb-mapp
     assert.deepEqual(prof.cast, [{ id: 60, name: 'Tom Hanks' }]);
     assert.deepEqual(prof.recommendations.map((r) => r.id), ['tt0120363']);
 });
+
+// one handler for the calls the taste profile makes; every TMDB id maps to tt<kind><id>
+const tasteTmdb = (answers, seen = []) => createTmdb({
+    raw: openDb(':memory:', ':memory:').raw,
+    fetchJson: async (p, q = {}) => {
+        const ext = /^\/(movie|tv)\/(\d+)\/external_ids$/.exec(p);
+        if (ext) return { imdb_id: `tt${ext[1] === 'tv' ? 2 : 1}${ext[2].padStart(5, '0')}` };
+        if (p.startsWith('/genre/')) return { genres: [] };
+        seen.push({ p, q });
+        return answers[p] || { results: [] };
+    },
+});
+
+test('trending keeps TMDB\'s order across movies and series and drops people', async () => {
+    const hit = (media_type, id) => ({ media_type, id, title: `t${id}`, poster_path: '/p.jpg' });
+    const t = tasteTmdb({ '/trending/all/week': { results: [hit('tv', 7), { media_type: 'person', id: 1 }, hit('movie', 7), hit('movie', 3)] } });
+    assert.deepEqual((await t.trending()).items.map((i) => `${i.type}:${i.tmdbId}`), ['series:7', 'movie:7', 'movie:3']);
+});
+
+test('personMovies: what a director directed; an actor\'s leading roles, without cameos, voices or documentaries', async () => {
+    const film = (id, extra = {}) => ({ id, title: `f${id}`, poster_path: '/p.jpg', vote_count: 1000, vote_average: 7, genre_ids: [18], order: 0, ...extra });
+    const t = tasteTmdb({
+        '/search/person': { results: [{ id: 9 }] },
+        '/person/9/movie_credits': {
+            crew: [film(1, { job: 'Director' }), film(2, { job: 'Producer' })],
+            cast: [film(3), film(4, { order: 20 }), film(5, { genre_ids: [99] }), film(6, { genre_ids: [16] }), film(7, { vote_count: 100 }), film(8, { vote_average: 5 })],
+        },
+    });
+    assert.deepEqual((await t.personMovies('A Person', 'director')).items.map((i) => i.tmdbId), [1]);
+    assert.deepEqual((await t.personMovies('A Person', 'actor')).items.map((i) => i.tmdbId), [3]);
+});
+
+test('discover can ask for any of several TMDB keywords', async () => {
+    const seen = [];
+    await tasteTmdb({}, seen).discover({ type: 'movie', keywords: [4379, 10854] });
+    assert.equal(seen.find((s) => s.p === '/discover/movie').q.with_keywords, '4379|10854');
+});

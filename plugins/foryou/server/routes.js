@@ -13,7 +13,7 @@ const ID_RE = /^tt\d{1,10}$/;
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const PRIME_TTL_MS = 24 * 3600 * 1000;
 const HISTORY_LIMIT = 500;
-const ENGINE_VERSION = 3; // part of the cache key: bump when ranking changes
+const ENGINE_VERSION = 4; // part of the cache key: bump when ranking changes
 
 function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer, seedDir, plays = () => [], now = () => Date.now(), log = { warn: () => null } }) {
     /**
@@ -149,7 +149,8 @@ function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer
                 profile: { id: req.profile.id, name: req.profile.name, isKid: ctx.isKid },
                 ...built,
                 hasBase: curated,
-                building: curated && indexer.isPriming(req.profile.id),
+                // only while a new or edited profile has nothing indexed; the daily refresh is silent, so rows do not move mid-visit
+                building: curated && !ctx.entry.primedAt && indexer.isPriming(req.profile.id),
                 builtAt: new Date(now()).toISOString(),
             };
             if (!payload.building) store.setCache(cacheKey, ctx.fingerprint, payload);

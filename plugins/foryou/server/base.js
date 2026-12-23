@@ -89,7 +89,7 @@ const LANES = [
         id: 'hindi', title: 'Big Hindi titles', label: 'Hindi shows and films',
         language: 'hi', gate: null, genres: [],
         discover: [
-            { type: 'series', lang: 'hi', sort: 'votes', minVotes: 60, minRating: 7.4 },
+            { type: 'series', lang: 'hi', sort: 'votes', minVotes: 150, minRating: 7.4 },
             { type: 'movie', lang: 'hi', sort: 'votes', minVotes: 400, minRating: 7.2 },
         ],
     },
