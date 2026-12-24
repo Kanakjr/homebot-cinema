@@ -160,8 +160,11 @@ function createIndexer({ tmdb, library, store, now = () => Date.now(), log = { w
         store.setTrending(items.map((i) => i.id));
     }
 
-    /** What is popular in Hindi on the subscriptions right now, series and movies taking turns, best first. */
-    async function hotHindi(genres) {
+    /**
+     * What is popular in Hindi on the subscriptions right now, series and movies taking turns, best first. With
+     * `horror`, the horror that is streaming follows, marked: Hindi two for every one in another Indian language.
+     */
+    async function hotHindi(genres, horror) {
         const day = (ago) => new Date(now() - ago * DAY).toISOString().slice(0, 10);
         const shared = { lang: HOT.lang, region: HOT.region, sort: 'popularity', minVotes: HOT.minVotes, minRating: HOT.minRating, withoutGenreIds: HOT.withoutGenreIds };
         const queries = [
@@ -170,16 +173,22 @@ function createIndexer({ tmdb, library, store, now = () => Date.now(), log = { w
         ];
         const all = Object.keys(HOT.providers).map(Number);
         const fetch = async (q) => {
-            const { items } = await tmdb.discover(q);
+            const items = [];
+            for (let page = 1; page <= HOT.pages; page++) {
+                const res = await tmdb.discover({ ...q, page });
+                items.push(...res.items);
+                if (page >= (res.totalPages || 1)) break;
+            }
             store.upsertBasicItems(items, genres.byKey);
             return items;
         };
         const [shows, films] = await Promise.all(queries.map((q) => fetch({ ...q, providers: all })));
         const soaps = new Set();
-        await runLimited(shows, 4, async (s) => {
+        const dropSoaps = (list) => runLimited(list, 4, async (s) => {
             const facts = await tmdb.details('tv', s.tmdbId, HOT.region);
             if (facts.episodes > HOT.maxEpisodes) soaps.add(s.id);
         });
+        await dropSoaps(shows);
         const series = shows.map((i) => i.id).filter((id) => !soaps.has(id));
         const movies = films.map((i) => i.id);
         // which service each one is on: only for the label, so a failure here costs nothing else
@@ -191,7 +200,19 @@ function createIndexer({ tmdb, library, store, now = () => Date.now(), log = { w
         for (let i = 0; i < Math.max(series.length, movies.length); i++) {
             for (const id of [series[i], movies[i]]) if (id) out.push({ id, on: on.get(id) || null });
         }
-        return out;
+        if (!horror) return out;
+
+        const h = HOT.horror;
+        const film = { type: 'movie', region: HOT.region, sort: 'popularity', genres: ['Horror'], providers: all, dateFrom: day(h.days), dateTo: day(0) };
+        const hindiFilms = await fetch({ ...film, lang: HOT.lang, minVotes: HOT.minVotes, minRating: h.minRating });
+        const hindiShows = await fetch({ ...shared, type: 'series', providers: all, keywords: h.seriesKeywords, minVotes: 1, minRating: h.minRating, airedFrom: day(h.days), airedTo: day(0) });
+        await dropSoaps(hindiShows);
+        const others = (await Promise.all(h.others.map((lang) => fetch({ ...film, lang, minVotes: h.othersMinVotes, minRating: h.othersMinRating }))))
+            .flat().sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+        const hindi = [...hindiShows.filter((i) => !soaps.has(i.id)), ...hindiFilms].sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+        const scary = [];
+        while (hindi.length || others.length) scary.push(...hindi.splice(0, 2), ...others.splice(0, 1));
+        return [...out, ...scary.map(({ id }) => ({ id, on: on.get(id) || null, horror: true }))];
     }
 
     async function prime(base) {
@@ -231,10 +252,11 @@ function createIndexer({ tmdb, library, store, now = () => Date.now(), log = { w
         }));
 
         let hot = null; // null: not fetched, so an earlier list stays
-        if (base.lanes.hindi && base.answers.hindi !== 'none') await attempt(async () => { hot = await hotHindi(genres); });
+        const horror = !!base.lanes.horror && !base.answers.never.includes('horror');
+        if (base.lanes.hindi && base.answers.hindi !== 'none') await attempt(async () => { hot = await hotHindi(genres, horror); });
 
         await attempt(() => refreshTrending(genres));
-        return { hot, peopleTitles, tagged, partial: [...partial], failed };
+        return { hot, hotVersion: HOT.version, peopleTitles, tagged, partial: [...partial], failed };
     }
 
     /** Index what a base profile needs. Safe to call often: one run per profile at a time, fresh data is not fetched again. */

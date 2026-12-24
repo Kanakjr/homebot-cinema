@@ -9,12 +9,20 @@ const BASE_VERSION = 1;
 //   gate: a title must have one of these genres (or gateKeywords) to be in the lane at all
 //   genres / keywords: what makes it a clear match; a title close to one of the lane's favourites also counts
 //   discover: candidate queries for the pool
-// "Trending in Hindi": the most popular Hindi titles on the subscriptions in India, refreshed daily. TMDB popularity,
-// not the services' own charts. Series need a recent episode, movies a recent release.
+// "Trending Hindi TV / movies": the most popular Hindi titles on the subscriptions in India, refreshed daily. TMDB
+// popularity, not the services' own charts. Series need a recent episode, movies a recent release.
+// horror: a third row for people who also like horror. Films go further back and other Indian languages join, since
+// there are few each year; TMDB has no horror genre for series, so those are found by keyword.
 const HOT = {
     lang: 'hi', region: 'IN', maxEpisodes: 200, // more is a daily soap, which TMDB does not always label
-    seriesDays: 550, movieDays: 365, minVotes: 5, minRating: 5.5,
-    providers: { 8: 'Netflix', 119: 'Prime Video', 2336: 'JioHotstar', 237: 'SonyLIV' },
+    version: 2, // bump when what is fetched changes, so saved lists are fetched again
+    seriesDays: 900, movieDays: 730, pages: 2, minVotes: 3, minRating: 5.5,
+    providers: { 8: 'Netflix', 119: 'Prime Video', 2336: 'JioHotstar', 237: 'SonyLIV', 232: 'ZEE5' },
+    horror: {
+        days: 2200, minRating: 4.5,
+        others: ['ml', 'ta', 'te', 'kn'], othersMinVotes: 8, othersMinRating: 6,
+        seriesKeywords: [315058, 6152], // horror, supernatural
+    },
     withoutGenreIds: [16, 99, 10762, 10763, 10764, 10766, 10767], // animation, documentary, kids, news, reality, soap, talk
 };
 

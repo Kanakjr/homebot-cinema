@@ -96,7 +96,7 @@ test('top picks: one in five is trending, skips apply to it, favourites and the 
     assert.equal(all.length, new Set(all).size, 'no title twice on the page');
 });
 
-test('trending in Hindi shows what is popular now, however few votes; only Top Picks skips what is already known', () => {
+test('the Hindi rows show what is popular now, however few votes; only Top Picks skips what is already known', () => {
     const { input } = world();
     const hi = (name, extra) => title(name, G.crime, { language: 'hi', votes: 9, rating: 6, year: 2026, ...extra });
     const favourite = hi('Hindi Favourite');
@@ -116,13 +116,63 @@ test('trending in Hindi shows what is popular now, however few votes; only Top P
         history: [{ id: seen.id, type: 'movie', finished: true, progress: 1, lastWatched: NOW }], ...extra,
     });
     const built = run();
-    const row = built.rows.find((r) => r.id === 'lane:hindi');
-    assert.equal(row.title, 'Trending in Hindi');
-    assert.deepEqual(row.items.map((i) => i.name), ['Hindi Favourite', 'Hindi Wanted', 'Hindi New']);
-    assert.equal(row.items[0].reasons[0], 'Trending on Netflix');
+    const row = (b, id) => b.rows.find((r) => r.id === `lane:hindi-${id}`);
+    assert.equal(row(built, 'series').title, 'Trending Hindi TV');
+    assert.deepEqual(row(built, 'series').items.map((i) => i.name), ['Hindi Favourite', 'Hindi New']);
+    assert.deepEqual(row(built, 'movies').items.map((i) => i.name), ['Hindi Wanted']);
+    assert.equal(row(built, 'series').items[0].reasons[0], 'Trending on Netflix');
+    assert.equal(row(built, 'horror'), undefined);
     assert.deepEqual(top(built).filter((i) => i.language === 'hi').map((i) => i.name), ['Hindi New']);
     assert.ok(built.rows.filter((r) => r.id === 'lane:minds').every((r) => r.items.every((i) => i.language !== 'hi')));
-    assert.deepEqual(run({ typeFilter: 'movie' }).rows.find((r) => r.id === 'lane:hindi').items.map((i) => i.name), ['Hindi Wanted']);
+    assert.equal(row(run({ typeFilter: 'movie' }), 'series'), undefined);
+});
+
+test('Hindi & Indian horror needs both tastes, takes any Indian language and keeps out of Top Picks', () => {
+    const { input } = world();
+    const hi = title('Hindi Ghost', ['Horror'], { type: 'movie', language: 'hi', votes: 4, rating: 4.8, year: 2025 });
+    const ml = title('Malayalam Ghost', ['Horror'], { type: 'movie', language: 'ml', votes: 40, rating: 7.4, year: 2024 });
+    const hot = [hi, ml].map((t) => ({ id: t.id, on: 'ZEE5', horror: true }));
+    const run = (answers, lanes = { hindi: 0.4, horror: 0.7 }) => buildCuratedRows({
+        ...input, base: normalizeBase({ answers, lanes }), trendingIds: [], hot,
+        titlesById: new Map([...input.titlesById, [hi.id, hi], [ml.id, ml]]),
+    });
+    const built = run({});
+    const row = built.rows.find((r) => r.id === 'lane:hindi-horror');
+    assert.deepEqual(row.items.map((i) => i.name), ['Hindi Ghost', 'Malayalam Ghost']);
+    assert.equal(row.items[0].reasons[0], 'Streaming on ZEE5');
+    const topItems = built.rows.find((r) => r.id === 'top-picks')?.items || [];
+    assert.ok(!topItems.some((i) => i.id === hi.id || i.id === ml.id));
+    for (const other of [run({ never: ['horror'] }), run({}, { hindi: 0.4 })]) {
+        assert.ok(!other.rows.some((r) => r.id === 'lane:hindi-horror'));
+    }
+});
+
+test('horror is fetched only for a profile that wants it, two Hindi to one other Indian title', async () => {
+    const item = (n, type) => ({ id: `tt${n}`, type, tmdbId: n, name: `tt${n}`, genreIds: [], popularity: 100 - n });
+    const tmdb = {
+        options: async () => ({ genres: { movie: [], series: [] } }),
+        discover: async (q) => {
+            const horror = (q.genres || []).includes('Horror');
+            if (horror) return { items: q.lang === 'hi' ? [item(10, 'movie'), item(11, 'movie'), item(12, 'movie')] : q.lang === 'ml' ? [item(20, 'movie')] : [] };
+            return { items: [] };
+        },
+        details: async () => ({ episodes: 8 }),
+        trending: async () => ({ items: [] }),
+    };
+    const primedFor = async (lanes) => {
+        let primed = null;
+        const store = {
+            getBase: () => ({ base: normalizeBase({ lanes }), primed: {}, updatedAt: 1 }),
+            getTitles: () => new Map(), upsertBasicItems: () => null, upsertRichTitle: () => null,
+            getTrending: () => ({ ids: [], fetchedAt: 0 }), setTrending: () => null,
+            setPrimed: (id, stamp, value) => { primed = value; },
+        };
+        await createIndexer({ tmdb: { ...tmdb, discover: async (q) => (lanes.horror || !(q.genres || []).includes('Horror') ? tmdb.discover(q) : assert.fail('horror asked')) }, store, now: () => NOW }).primeProfile(1);
+        return primed;
+    };
+    assert.deepEqual((await primedFor({ hindi: 0.4 })).hot, []);
+    const primed = await primedFor({ hindi: 0.4, horror: 0.7 });
+    assert.deepEqual(primed.hot.filter((h) => h.horror).map((h) => h.id), ['tt10', 'tt11', 'tt20', 'tt12']);
 });
 
 test('the Hindi list takes turns between series and films, names the service and leaves daily soaps out', async () => {
@@ -147,7 +197,7 @@ test('the Hindi list takes turns between series and films, names the service and
     };
     await createIndexer({ tmdb, store, now: () => NOW }).primeProfile(1);
     assert.deepEqual(primed.hot, [{ id: 'tt1', on: 'Netflix' }, { id: 'tt3', on: 'Netflix' }]);
-    assert.deepEqual([asked[0].airedFrom, asked[0].airedTo, asked[1].dateFrom], ['2025-05-30', '2026-12-01', '2025-12-01']);
+    assert.deepEqual([asked[0].airedFrom, asked[0].airedTo, asked[1].dateFrom], ['2024-06-14', '2026-12-01', '2024-12-01']);
 });
 
 test('normalizeBase drops junk and keeps defaults', () => {

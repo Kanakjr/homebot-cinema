@@ -15,7 +15,7 @@ const MAX_BEHAVIOUR = 0.2; // the most behaviour can add to a title's score
 const TOP_PICKS = 20;
 const PER_ROW = 18;
 const MIN_ROW = 3;
-const HOT_ROW = 32; // series and movies together
+const HOT_ROW = 32;
 const LIVE_ACTION_LANES = ['epic', 'journeys', 'comedy'];
 const FORMAT_PATTERN = {
     episode: ['series', 'series', 'movie', 'series', 'movie'],
@@ -76,7 +76,7 @@ function anchorGraph(base, titlesById) {
 }
 
 /** Why a title must not be recommended to this profile, or null. */
-function blockedBy(base, item, genres, keywords, { trending = false } = {}) {
+function blockedBy(base, item, genres, keywords, { trending = false, chart = false } = {}) {
     const a = base.answers;
     if (base.allow.includes(item.id)) return null;
     if (a.never.includes('reality') && genres.includes('Reality')) return 'reality';
@@ -85,6 +85,8 @@ function blockedBy(base, item, genres, keywords, { trending = false } = {}) {
     if (a.never.includes('gore') && (keywords.includes('gore') || keywords.includes('slasher'))) return 'gore';
     if (genres.includes('Horror') && !a.horrorStyles.includes('slasher') && keywords.includes('slasher')) return 'slasher';
     if (genres.includes('Documentary') && (a.docs === 'none' || (a.docs === 'series' && item.type !== 'series') || (a.docs === 'films' && item.type !== 'movie'))) return 'docs';
+    // a chart row lists what is streaming, whatever its language or vote count
+    if (chart) return a.hindi === 'none' && item.language === 'hi' ? 'language' : null;
     if (item.language === 'hi' || item.language === 'ta' || item.language === 'te' || item.language === 'ml') {
         if (a.hindi === 'none' && item.language === 'hi') return 'language';
         const listed = item.language === 'hi' ? a.hindi === 'all' : a.languages.includes(item.language);
@@ -142,14 +144,14 @@ function behaviourAffinity(item, genres, keywords, taste) {
     return clamp01(genre * 0.4 + theme * 0.3 + graph * 0.3);
 }
 
-function scoreTitle(item, env, { trending = false, wanted = false } = {}) {
+function scoreTitle(item, env, { trending = false, wanted = false, chart = false } = {}) {
     const { base, isKid, taste, confidence, edges, weights, peopleTitles, tagged, onServerSet, seedSalt, excluded, year } = env;
     if (!item || !item.id || !item.poster || !item.name || excluded.has(item.id)) return null;
     if (item.year && item.year > year) return null;
     const genres = genreNames(item);
     const keywords = keywordNames(item);
     if (isKid && (item.kidSafe === false || !kidSafe(item.type, item.genreIds || []))) return null;
-    if (!wanted && blockedBy(base, item, genres, keywords, { trending })) return null;
+    if (!wanted && blockedBy(base, item, genres, keywords, { trending, chart })) return null;
 
     const myEdges = edges.get(item.id) || new Map();
     let lane = null;
@@ -274,17 +276,17 @@ function topPicks(scored, trending, env) {
  * want list belongs here, and new titles have few votes, so none of the recommendation bars apply. Hidden and
  * given-up titles, films already watched, and what the profile never wants still stay out.
  */
-function hotPicks(hot, titlesById, env) {
+function hotPicks(hot, titlesById, env, { horror = false } = {}) {
     const { base } = env;
     if (!base.lanes.hindi || base.answers.hindi === 'none') return [];
     const gone = new Set([...env.taste.dismissedIds, ...base.quit.map((t) => t.id)]);
     const out = [];
-    for (const { id, on } of hot) {
+    for (const { id, on } of hot.filter((h) => !!h.horror === horror)) {
         const item = titlesById.get(id);
         if (!item || (item.type === 'movie' && env.taste.watchedIds.has(id))) continue;
-        const scored = scoreTitle(item, { ...env, excluded: gone }, { trending: true });
+        const scored = scoreTitle(item, { ...env, excluded: gone }, { trending: true, chart: horror });
         if (!scored || (scored.romance && base.answers.never.includes('romance'))) continue;
-        out.push({ ...scored, lane: 'hindi', reasons: [on ? `Trending on ${on}` : 'Trending now', ...(scored.onServer ? ['On your server'] : [])] });
+        out.push({ ...scored, lane: 'hindi', reasons: [horror ? (on ? `Streaming on ${on}` : 'Streaming now') : on ? `Trending on ${on}` : 'Trending now', ...(scored.onServer ? ['On your server'] : [])] });
     }
     return out;
 }
@@ -331,7 +333,14 @@ function buildCuratedRows(input) {
         const lanes = LANES.filter((l) => base.lanes[l.id]).sort((a, b) => base.lanes[b.id] - base.lanes[a.id]);
         for (const lane of lanes) {
             if (lane.id === 'hindi') {
-                push('lane:hindi', 'lane', lane.title, 'Popular now on Netflix, Prime Video, JioHotstar and SonyLIV', inHindi.slice(0, HOT_ROW), 1);
+                const where = 'on Netflix, Prime Video, JioHotstar, SonyLIV and ZEE5';
+                const of = (type) => inHindi.filter((c) => c.type === type).slice(0, HOT_ROW);
+                push('lane:hindi-series', 'lane', 'Trending Hindi TV', `Popular now ${where}`, of('series'), 1);
+                push('lane:hindi-movies', 'lane', 'Trending Hindi movies', `Popular now ${where}`, of('movie'), 1);
+                if (base.lanes.horror && !base.answers.never.includes('horror')) {
+                    const scary = hotPicks(hot, titlesById, env, { horror: true }).filter(wanted);
+                    push('lane:hindi-horror', 'lane', 'Hindi & Indian horror', `Streaming ${where}`, scary.slice(0, HOT_ROW), 1);
+                }
                 continue;
             }
             const inLane = fresh().filter((c) => c.lane === lane.id);

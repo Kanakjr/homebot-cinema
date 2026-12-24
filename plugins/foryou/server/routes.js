@@ -5,7 +5,7 @@
 const { profileHistory } = require('../../../server/sdk');
 const { buildRows, buildTasteProfile, scoreCandidate } = require('./engine');
 const { buildCuratedRows, prepare, scoreTitle } = require('./curated');
-const { LANES, CHOICES, DEFAULT_ANSWERS } = require('./base');
+const { LANES, CHOICES, DEFAULT_ANSWERS, HOT } = require('./base');
 const fs = require('fs');
 const path = require('path');
 
@@ -13,7 +13,7 @@ const ID_RE = /^tt\d{1,10}$/;
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const PRIME_TTL_MS = 24 * 3600 * 1000;
 const HISTORY_LIMIT = 500;
-const ENGINE_VERSION = 5; // part of the cache key: bump when ranking changes
+const ENGINE_VERSION = 6; // part of the cache key: bump when ranking changes
 
 function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer, seedDir, plays = () => [], now = () => Date.now(), log = { warn: () => null } }) {
     /**
@@ -52,7 +52,7 @@ function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer
         const genres = await indexer.ensurePool({ history, saved, liked, serverItems, isKid });
         const entry = baseFor(profile);
         // index what the profile names, in the background: the first run takes a while and the page asks again meanwhile
-        if (entry && (now() - entry.primedAt > PRIME_TTL_MS || entry.primedAt && entry.base.lanes.hindi && entry.base.answers.hindi !== 'none' && !entry.primed.hot || entry.primed.failed > 0 && now() - entry.primedAt > 10 * 60 * 1000)) {
+        if (entry && (now() - entry.primedAt > PRIME_TTL_MS || entry.primedAt && entry.base.lanes.hindi && entry.base.answers.hindi !== 'none' && (!entry.primed.hot || entry.primed.hotVersion !== HOT.version) || entry.primed.failed > 0 && now() - entry.primedAt > 10 * 60 * 1000)) {
             indexer.primeProfile(profile.id);
         }
         const onServerSet = getServerSet();
