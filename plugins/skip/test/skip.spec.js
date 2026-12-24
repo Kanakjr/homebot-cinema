@@ -95,3 +95,14 @@ describe('skip plugin: timing logic', () => {
         expect(SLOTS).toContain('playerOverlays');
     });
 });
+
+describe('skip plugin: touch mode', () => {
+    const read = (p) => require('fs').readFileSync(require('path').join(__dirname, p), 'utf8');
+    const zIndexAfter = (css, selector) => Number(css.slice(css.indexOf(selector)).match(/z-index:\s*(\d+)/)[1]);
+
+    it('keeps the skip button above the gesture layer, or taps never reach it', () => {
+        const skip = zIndexAfter(read('../ui/SkipOverlay.less'), ':root[data-touch=\'true\'] .skip-overlay {');
+        const gestures = zIndexAfter(read('../../touch/ui/PlayerGestures.less'), '.gesture-layer {');
+        expect(skip).toBeGreaterThan(gestures);
+    });
+});

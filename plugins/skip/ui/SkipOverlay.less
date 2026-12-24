@@ -91,6 +91,9 @@
 }
 
 :root[data-touch='true'] .skip-overlay {
+    // above the touch plugin's full-screen gesture layer (1, painted after us), which would take the tap;
+    // below the control bars (3) and menus (5)
+    z-index: 2;
     right: calc(2rem + env(safe-area-inset-right, 0px));
     bottom: calc(8.5rem + env(safe-area-inset-bottom, 0px));
 
