@@ -1,0 +1,41 @@
+// Copyright (C) 2017-2026 HomeBot Cinema
+
+.boot-error {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
+    gap: 2rem;
+    padding: 2rem 1.5rem;
+    overflow-y: auto;
+    background: #000;
+    color: #fff;
+    font-family: 'PlusJakartaSans', sans-serif;
+    text-align: center;
+
+    .message { max-width: 32rem; }
+    .title { margin: 0 0 0.8rem; font-size: 2rem; font-weight: 800; }
+    .text { margin: 0; font-size: 1.1rem; line-height: 1.5; color: rgba(255, 255, 255, 0.7); }
+
+    .action {
+        flex: none;
+        min-width: 14rem;
+        min-height: 3rem;
+        padding: 0.8rem 2rem;
+        border: none;
+        border-radius: 2rem;
+        background: var(--primary-accent-color, #F27A24);
+        color: var(--accent-thumb-color, #fff);
+        font: inherit;
+        font-size: 1.1rem;
+        font-weight: 700;
+        cursor: pointer;
+
+        &:hover { filter: brightness(1.1); }
+        // plain :focus, not :focus-visible: on a TV the ring is the only sign of where the remote is
+        &:focus { outline: 3px solid #fff; outline-offset: 3px; }
+    }
+}

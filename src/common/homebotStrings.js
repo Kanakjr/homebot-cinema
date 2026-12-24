@@ -158,4 +158,10 @@ module.exports = {
     HOMEBOT_DELETE_SEASON: 'Delete season',
     HOMEBOT_OTHER_FILES: 'Other files',
     HOMEBOT_STREAMING_ADMIN_NOTE: 'These settings apply to the whole household. Only an admin can change them.',
+    HOMEBOT_SIGN_IN_AGAIN_TITLE: 'Please sign in again',
+    HOMEBOT_SIGN_IN_AGAIN_TEXT: 'Your sign-in has expired or was not accepted. Sign in again to carry on watching.',
+    HOMEBOT_SIGN_IN_AGAIN_BUTTON: 'Sign in again',
+    HOMEBOT_UNREACHABLE_TITLE: 'Can’t open HomeBot Cinema',
+    HOMEBOT_UNREACHABLE_TEXT: 'The server can’t be reached or isn’t ready. Check your connection, then try again.',
+    HOMEBOT_RETRY: 'Retry',
 };
