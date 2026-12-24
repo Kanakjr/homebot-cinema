@@ -122,6 +122,7 @@ test('the Hindi rows show what is popular now, however few votes; only Top Picks
     assert.deepEqual(row(built, 'movies').items.map((i) => i.name), ['Hindi Wanted']);
     assert.equal(row(built, 'series').items[0].reasons[0], 'Trending on Netflix');
     assert.equal(row(built, 'horror'), undefined);
+    assert.deepEqual(built.rows.slice(0, 3).map((r) => r.id), ['top-picks', 'lane:hindi-series', 'lane:hindi-movies']);
     assert.deepEqual(top(built).filter((i) => i.language === 'hi').map((i) => i.name), ['Hindi New']);
     assert.ok(built.rows.filter((r) => r.id === 'lane:minds').every((r) => r.items.every((i) => i.language !== 'hi')));
     assert.equal(row(run({ typeFilter: 'movie' }), 'series'), undefined);

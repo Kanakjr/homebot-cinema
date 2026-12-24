@@ -324,6 +324,17 @@ function buildCuratedRows(input) {
     push('top-picks', 'top-picks', `Top Picks for ${profileName}`,
         everyN ? `Your taste first, about 1 in ${everyN} is what people are talking about` : 'From your taste profile',
         topPicks(mine, trending, env), 1);
+    // the Hindi charts come straight after Top Picks, whatever the lane's weight
+    if (scope === 'full' && base.lanes.hindi) {
+        const where = 'on Netflix, Prime Video, JioHotstar, SonyLIV and ZEE5';
+        const of = (type) => inHindi.filter((c) => c.type === type).slice(0, HOT_ROW);
+        push('lane:hindi-series', 'lane', 'Trending Hindi TV', `Popular now ${where}`, of('series'), 1);
+        push('lane:hindi-movies', 'lane', 'Trending Hindi movies', `Popular now ${where}`, of('movie'), 1);
+        if (base.lanes.horror && !base.answers.never.includes('horror')) {
+            const scary = hotPicks(hot, titlesById, env, { horror: true }).filter(wanted);
+            push('lane:hindi-horror', 'lane', 'Hindi & Indian horror', `Streaming ${where}`, scary.slice(0, HOT_ROW), 1);
+        }
+    }
     if (scope === 'full') {
         const list = base.wants.map((w) => scoreTitle(titlesById.get(w.id), env, { wanted: true })).filter(Boolean).filter(wanted);
         push('watchlist', 'watchlist', 'On your list', 'You said you want to watch these', list, 1);
@@ -332,17 +343,7 @@ function buildCuratedRows(input) {
         // order follows the base profile, not behaviour, so rows never change places on their own
         const lanes = LANES.filter((l) => base.lanes[l.id]).sort((a, b) => base.lanes[b.id] - base.lanes[a.id]);
         for (const lane of lanes) {
-            if (lane.id === 'hindi') {
-                const where = 'on Netflix, Prime Video, JioHotstar, SonyLIV and ZEE5';
-                const of = (type) => inHindi.filter((c) => c.type === type).slice(0, HOT_ROW);
-                push('lane:hindi-series', 'lane', 'Trending Hindi TV', `Popular now ${where}`, of('series'), 1);
-                push('lane:hindi-movies', 'lane', 'Trending Hindi movies', `Popular now ${where}`, of('movie'), 1);
-                if (base.lanes.horror && !base.answers.never.includes('horror')) {
-                    const scary = hotPicks(hot, titlesById, env, { horror: true }).filter(wanted);
-                    push('lane:hindi-horror', 'lane', 'Hindi & Indian horror', `Streaming ${where}`, scary.slice(0, HOT_ROW), 1);
-                }
-                continue;
-            }
+            if (lane.id === 'hindi') continue; // its chart rows sit under Top Picks
             const inLane = fresh().filter((c) => c.lane === lane.id);
             const romantic = inLane.filter((c) => c.romance).slice(1);
             const items = diversify(inLane.filter((c) => !romantic.includes(c)), { limit: PER_ROW });

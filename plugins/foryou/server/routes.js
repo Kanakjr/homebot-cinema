@@ -13,7 +13,7 @@ const ID_RE = /^tt\d{1,10}$/;
 const CACHE_TTL_MS = 30 * 60 * 1000;
 const PRIME_TTL_MS = 24 * 3600 * 1000;
 const HISTORY_LIMIT = 500;
-const ENGINE_VERSION = 6; // part of the cache key: bump when ranking changes
+const ENGINE_VERSION = 7; // part of the cache key: bump when ranking changes
 
 function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer, seedDir, plays = () => [], now = () => Date.now(), log = { warn: () => null } }) {
     /**
