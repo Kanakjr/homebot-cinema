@@ -6,16 +6,19 @@
 
 const { parseVideoId, mergeSegments, libraryFileId } = require('./segments');
 const { createIntroDb, createChapterReader } = require('./sources');
+const { createDetector, MIGRATION } = require('./detect/scheduler');
 
 const DEFAULT_INTRODB_URL = 'https://api.introdb.app';
+const DETECT_EVERY_MS = 60 * 1000;
 
-function register(ctx, { fetchImpl, chapterReader } = {}) {
+function register(ctx, { fetchImpl, chapterReader, detectorOptions, detectEveryMs = DETECT_EVERY_MS } = {}) {
     ctx.db.migrate([
         `CREATE TABLE skip_segments (
             key TEXT PRIMARY KEY,
             segments_json TEXT NOT NULL,
             fetched_at INTEGER NOT NULL
         )`,
+        MIGRATION,
     ]);
 
     // SKIP_INTRODB_URL=off (or none) keeps every lookup on this machine: only chapter markers are used
@@ -23,6 +26,32 @@ function register(ctx, { fetchImpl, chapterReader } = {}) {
     const introDb = /^(off|none|0|false)$/i.test(url) ? null : createIntroDb({ baseUrl: url, raw: ctx.db.raw, fetchImpl });
     const chapters = chapterReader || createChapterReader({ log: ctx.log });
     const library = ctx.services.library;
+
+    // Intros found by comparing the episodes' audio (server/detect/). Off unless SKIP_DETECT is set.
+    let detector = null;
+    const activity = ctx.services.activity;
+    if (ctx.config.bool('SKIP_DETECT') && library && activity) {
+        detector = createDetector({
+            raw: ctx.db.raw, library, isInsideRoots: ctx.sdk.isInsideRoots, busy: () => activity.busy(), log: ctx.log,
+            perDay: ctx.config.int('SKIP_DETECT_PER_DAY', 40), minSeconds: Math.max(10, ctx.config.int('SKIP_DETECT_MIN_SECONDS', 10)),
+            ...detectorOptions,
+        });
+        if (detectEveryMs > 0) {
+            const timer = setInterval(() => {
+                detector.tick().catch((e) => ctx.log.warn(`intro detection failed: ${e.message}`));
+            }, detectEveryMs);
+            timer.unref();
+        }
+        ctx.app.get('/api/skip/detect', ctx.auth.requireAdmin, (_req, res) => res.json(detector.status()));
+    }
+
+    // A detected intro only fills a gap: never when published times have an intro, or overlap what was detected.
+    async function withDetected(segments, fileParam) {
+        if (!detector || !fileParam || segments.some((s) => s.type === 'intro')) return segments;
+        const hit = await detector.segmentFor(libraryFileId(fileParam));
+        if (!hit || segments.some((s) => s.start < hit.end && s.end > hit.start)) return segments;
+        return [...segments, hit].sort((a, b) => a.start - b.start);
+    }
 
     async function fileSegments(fileParam) {
         if (fileParam === undefined || fileParam === '') return [];
@@ -51,7 +80,7 @@ function register(ctx, { fetchImpl, chapterReader } = {}) {
                 ctx.log.warn(`IntroDB lookup failed for ${rawId}: ${e.message}`);
             }
         }
-        return { segments: mergeSegments(fromFile, fromDb), introdb };
+        return { segments: await withDetected(mergeSegments(fromFile, fromDb), file), introdb };
     }
 
     ctx.app.get('/api/skip/segments', async (req, res) => {

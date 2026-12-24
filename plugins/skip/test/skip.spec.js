@@ -37,6 +37,7 @@ describe('skip plugin: timing logic', () => {
         const handled = new Set();
         expect(L.shouldAutoSkip(intro, 10500, L.DEFAULT_PREFS, handled)).toBe(false);
         expect(L.shouldAutoSkip(intro, 10500, on, handled)).toBe(true);
+        expect(L.shouldAutoSkip({ ...intro, source: 'detected' }, 10500, on, handled)).toBe(false); // the button only
         expect(L.shouldAutoSkip(intro, 10000 + L.AUTO_SKIP_WINDOW + 1, on, handled)).toBe(false); // seeked into the middle
         handled.add(L.segmentKey(intro)); // skipped or undone
         expect(L.shouldAutoSkip(intro, 10500, on, handled)).toBe(false);

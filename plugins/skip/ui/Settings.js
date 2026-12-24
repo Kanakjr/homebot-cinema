@@ -35,7 +35,8 @@ const Settings = forwardRef((_props, ref) => {
         <Section ref={ref} label={'Skip intro'}>
             <div className={styles['hint']}>
                 For the profile “{active.name}”. A Skip button shows during intros, recaps and end credits when their times are
-                known: from chapter markers in your server’s files, otherwise from IntroDB, a community database.
+                known: from chapter markers in your server’s files, otherwise from IntroDB, a community database. Intros the server
+                found by comparing episodes get the button only, and are never skipped automatically.
             </div>
             <Option label={'Skip intros automatically'}>
                 <Toggle tabIndex={-1} {...toggle('autoIntro')} />

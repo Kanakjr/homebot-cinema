@@ -37,6 +37,7 @@ Read this file instead of exploring; open only the files named here.
 | `server/grabber/` | Quality profiles (`pickBest`), stream info, magnets, swarm probe (`/api/streams/probe`), `/api/grabber/*` |
 | `server/sentinel*.js` | Auto-download monitored shows: scope `new`/`seasons`/`all`, deleted episodes never re-fetched |
 | `server/downloads_manager.js`, `transmission.js` | Download records, Transmission RPC, ffmpeg remux |
+| `server/activity.js` | Is video being served or converted (`ctx.services.activity`, for plugin background jobs) |
 | `server/events.js`, `snapshots.js` | SSE hints (`/api/events`); daily DB snapshot (keeps 7) |
 | `server/proxy_rewrite.js`, `streamlinks.js` | Host rewriting for proxied URLs, HEVC→H.264 for HLS; signed stream links (`.../video.mp4/?exp&sig`, trailing slash on purpose) |
 | `server/stream_monitor.js` | Logs playback starts, slow reads and probe verdicts (`[stream]`, `[probe]`); closes streaming-server torrents with no viewer for `STREAM_IDLE_MINUTES` (default 20) |

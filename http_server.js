@@ -141,6 +141,12 @@ const streamMonitor = require('./server/stream_monitor').createStreamMonitor({
 });
 streamMonitor.start();
 
+// Whether video is being served or converted (server/activity.js): background jobs of plugins wait while it is.
+const activity = require('./server/activity').createActivity({
+    converting: () => !!(downloadsManager.remuxingJobs && downloadsManager.remuxingJobs.size),
+});
+app.use(activity.middleware);
+
 function allowedCorsOrigin(origin, req) {
     if (!origin) return null;
     try {
@@ -460,7 +466,7 @@ const plugins = loadPlugins({
         events: eventHub,
         services: {
             library, downloads: downloadsManager, sentinel: sentinelDaemon, quality: qualityStore, probeMany: swarmProbe.probeMany,
-            tmdb, region: tmdb.region, streamLinks, addons: readAddons, upnext: upnextService,
+            tmdb, region: tmdb.region, streamLinks, addons: readAddons, upnext: upnextService, activity,
             imdbRatings: require('./server/imdb_ratings').createImdbRatings({ raw: cinemaDb.raw }),
         },
         dataPath: data_path,

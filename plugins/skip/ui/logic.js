@@ -45,7 +45,7 @@ function activeSegment(segments, timeMs) {
 
 /** Whether to skip `seg` by itself now: the profile asked for this type, playback just entered it, and it was not undone. */
 function shouldAutoSkip(seg, timeMs, prefs, handled) {
-    if (!seg || !prefs) return false;
+    if (!seg || !prefs || seg.source === 'detected') return false; // found by us, not published: the button only
     const wanted = (seg.type === 'intro' && prefs.autoIntro) || (seg.type === 'recap' && prefs.autoRecap);
     return !!wanted && !handled.has(segmentKey(seg)) && timeMs >= seg.start && timeMs - seg.start <= AUTO_SKIP_WINDOW;
 }

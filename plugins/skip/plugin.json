@@ -8,6 +8,18 @@
         {
             "name": "SKIP_INTRODB_URL",
             "description": "IntroDB API base (default https://api.introdb.app). Set to off to use only chapter markers in your own files (no outside lookups)."
+        },
+        {
+            "name": "SKIP_DETECT",
+            "description": "Set to 1 to find intros by comparing the audio of the episodes in a library season, while nothing is playing (default off). Detected intros show the button and are never skipped automatically."
+        },
+        {
+            "name": "SKIP_DETECT_PER_DAY",
+            "description": "Most episode files analysed in one day (default 40)."
+        },
+        {
+            "name": "SKIP_DETECT_MIN_SECONDS",
+            "description": "Shortest shared audio taken for an intro (default and minimum 10 seconds)."
         }
     ]
 }
