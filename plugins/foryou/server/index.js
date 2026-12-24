@@ -30,6 +30,7 @@ function register(ctx, { now = () => Date.now() } = {}) {
         library: ctx.services.library,
         store,
         indexer,
+        imdbRatings: ctx.services.imdbRatings,
         // the play log is optional, and looked up when read: its plugin loads after this one
         plays: (profileId) => profilePlays(ctx.plugins.get('nowplaying'), profileId),
         seedDir: ctx.dataDir,

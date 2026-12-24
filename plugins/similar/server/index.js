@@ -12,7 +12,9 @@ function register(ctx) {
         if (type !== 'movie' && type !== 'series') return res.status(400).json({ error: 'bad_type' });
         if (!/^tt\d{1,10}$/.test(id)) return res.status(400).json({ error: 'bad_imdb_id' });
         try {
-            res.json(await tmdb.similarFor(id, type));
+            const found = await tmdb.similarFor(id, type);
+            const ratings = ctx.services.imdbRatings;
+            res.json(ratings ? { ...found, items: await ratings.apply(found.items) } : found);
         } catch (e) {
             if (e.message === 'tmdb_auth_failed' || e.status === 503) return res.status(503).json({ error: e.message });
             ctx.log.warn(`similar lookup failed for ${id}: ${e.message}`);

@@ -18,7 +18,7 @@ Search, Library, Calendar and Settings (playback not exercised), plus a search o
 
 | Host | Who runs it | Used for | Sees |
 |---|---|---|---|
-| `v3-cinemeta.strem.io`, `cinemeta-catalogs.strem.io` | Stremio (Cinemeta addon) | Catalogs, title details, search; the server also uses it to match library files, for Sentinel episode lists and for Continue watching "next up" and the Upcoming row (episode lists of the profile's shows, cached 6 h) | Titles browsed and searched; titles parsed from library file names |
+| `v3-cinemeta.strem.io`, `cinemeta-catalogs.strem.io` | Stremio (Cinemeta addon) | Catalogs, title details, search; the server also uses it to match library files, for Sentinel episode lists and for Continue watching "next up" and the Upcoming row (episode lists of the profile's shows, cached 6 h), and for the IMDb score on For You, Similar, Find and AI cards (cached 7 days) | Titles browsed and searched; titles parsed from library file names |
 | `images.metahub.space`, `live.`/`episodes.metahub.space` | Stremio | Posters, backgrounds, logos | Titles shown |
 | `v3-channels.strem.io`, `watchhub.strem.io`, `caching.stremio.net` | Stremio | YouTube channels addon, "where to watch", public-domain catalog | Titles browsed |
 | `opensubtitles-v3.strem.io` | Stremio | Subtitles (when listed for a video) | Title and file hash of what is played |

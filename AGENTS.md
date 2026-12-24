@@ -32,6 +32,7 @@ Read this file instead of exploring; open only the files named here.
 | `server/library/` | Filename parsing, scan/match/delete, `scanTrusted()`, extra "cold" roots (online only with `.cinema-root`, never pruned offline) |
 | `server/profile_library.js` | The profile's library buckets: `mergeLibrary` (newest `_mtime` per title; shared by the sync route and the browser's `ssoManager.js`), `savedItems` |
 | `server/tmdb.js`, `watch_history.js` | TMDB client (key server-side, `tmdb_ids` cache, `collectionFor`); per-profile watch history |
+| `server/imdb_ratings.js` | IMDb scores (Cinemeta, table `imdb_ratings`) for cards whose lists come from TMDB; plugins use `ctx.services.imdbRatings.apply(items)` |
 | `server/upnext.js` | Continue watching "next up" after the furthest episode watched (decodes core's watched bitfield against Cinemeta), Upcoming row |
 | `server/grabber/` | Quality profiles (`pickBest`), stream info, magnets, swarm probe (`/api/streams/probe`), `/api/grabber/*` |
 | `server/sentinel*.js` | Auto-download monitored shows: scope `new`/`seasons`/`all`, deleted episodes never re-fetched |

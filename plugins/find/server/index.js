@@ -5,7 +5,7 @@
 const { registerFindRoutes } = require('./routes');
 
 function register(ctx) {
-    registerFindRoutes(ctx.app, { tmdb: ctx.services.tmdb, library: ctx.services.library });
+    registerFindRoutes(ctx.app, { tmdb: ctx.services.tmdb, library: ctx.services.library, imdbRatings: ctx.services.imdbRatings });
     return {};
 }
 

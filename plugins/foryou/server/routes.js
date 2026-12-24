@@ -15,7 +15,7 @@ const PRIME_TTL_MS = 24 * 3600 * 1000;
 const HISTORY_LIMIT = 500;
 const ENGINE_VERSION = 7; // part of the cache key: bump when ranking changes
 
-function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer, seedDir, plays = () => [], now = () => Date.now(), log = { warn: () => null } }) {
+function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer, seedDir, plays = () => [], now = () => Date.now(), log = { warn: () => null }, imdbRatings = null }) {
     /**
      * The profile's base taste, or null. A file base-profile-<id>.json in the plugin's data folder is loaded once, for a
      * profile that has none (a way to set one up without answering in the app).
@@ -112,6 +112,12 @@ function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer
         return { entry, isKid, history, saved, feedbackMap, genres, onServerSet, pool, titlesById, fingerprint, seedSalt };
     }
 
+    // the cards show IMDb's score, like the title page; added on the way out, so cached rows pick it up as it arrives
+    async function withImdb(payload) {
+        if (!imdbRatings) return payload;
+        const byId = new Map((await imdbRatings.apply(payload.rows.flatMap((r) => r.items))).map((i) => [i.id, i]));
+        return { ...payload, rows: payload.rows.map((r) => ({ ...r, items: r.items.map((i) => byId.get(i.id) || i) })) };
+    }
     app.get('/api/foryou/rows', requireProfile, async (req, res) => {
         try {
             const scope = req.query.scope === 'board' ? 'board' : 'full';
@@ -122,7 +128,7 @@ function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer
             const ctx = await loadContext(req.profile);
             const cacheKey = `${req.profile.id}:${ctx.isKid ? 1 : 0}:${scope}:${typeFilter}:${onlyOnServer ? 1 : 0}:${excludeIds.join(',')}`;
             const cached = store.getCache(cacheKey, ctx.fingerprint, CACHE_TTL_MS);
-            if (cached) return res.json(cached);
+            if (cached) return res.json(await withImdb(cached));
 
             // a base profile with no lanes picked has nothing to anchor on: rank from behaviour as before
             const curated = !!ctx.entry && Object.keys(ctx.entry.base.lanes).length > 0;
@@ -155,7 +161,7 @@ function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer
                 builtAt: new Date(now()).toISOString(),
             };
             if (!payload.building) store.setCache(cacheKey, ctx.fingerprint, payload);
-            res.json(payload);
+            res.json(await withImdb(payload));
         } catch (e) {
             log.warn(`rows failed for profile ${req.profile && req.profile.id}: ${e.message}`);
             res.status(e.status || 500).json({ error: e.message || 'foryou_failed' });

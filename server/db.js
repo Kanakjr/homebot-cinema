@@ -166,6 +166,14 @@ const MIGRATIONS = [
         probed_at TEXT NOT NULL
     );
     `,
+    // v7 — IMDb ratings for title cards (server/imdb_ratings.js); NULL = none yet
+    `
+    CREATE TABLE imdb_ratings (
+        imdb_id    TEXT PRIMARY KEY,
+        rating     REAL,
+        fetched_at INTEGER NOT NULL
+    );
+    `,
 ];
 
 function openDb(dataPath, filename = 'cinema.db') {

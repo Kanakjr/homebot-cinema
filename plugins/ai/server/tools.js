@@ -79,7 +79,7 @@ const DECLARATIONS = [
     },
 ];
 
-function createTools({ tmdb, library, downloadsManager, sentinel, qualityStore, staging, probeMany, fetchStreams, fetchMeta, history, region = 'IN' }) {
+function createTools({ tmdb, library, downloadsManager, sentinel, qualityStore, staging, probeMany, fetchStreams, fetchMeta, history, region = 'IN', imdbRatings = null }) {
     const notKids = (ctx) => (ctx.kids ? { error: 'not_available_for_kids_profile' } : null);
 
     // remember a title so present_titles can show it (and so ids the model invents are refused)
@@ -194,7 +194,7 @@ function createTools({ tmdb, library, downloadsManager, sentinel, qualityStore, 
         return { titles: items.map((h) => ({ imdb_id: h.id, type: h.type, title: h.name, days_ago: days(h.lastWatched), season: h.season ?? undefined, episode: h.episode ?? undefined, progress_pct: h.progress === null ? undefined : Math.round(h.progress * 100), finished: h.finished })) };
     }
 
-    function presentTitles(a, ctx) {
+    async function presentTitles(a, ctx) {
         const ids = [...new Set((Array.isArray(a.imdb_ids) ? a.imdb_ids : []).map(String))].slice(0, 8);
         const onServer = library.imdbIdsOnServer();
         const shown = []; const refused = [];
@@ -206,6 +206,8 @@ function createTools({ tmdb, library, downloadsManager, sentinel, qualityStore, 
             if (!ctx.titles.some((t) => t.id === id)) ctx.titles.push(c);
             shown.push(id);
         }
+        // the cards show IMDb's score, like the title page
+        if (imdbRatings) ctx.titles.splice(0, ctx.titles.length, ...(await imdbRatings.apply(ctx.titles)));
         return refused.length ? { shown, refused_unknown_ids: refused, note: 'Only ids from your tool results or the brief can be shown.' } : { shown };
     }
 

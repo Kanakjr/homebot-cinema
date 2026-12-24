@@ -11,12 +11,12 @@ const { createAgent } = require('./agent');
 const { registerAiRoutes } = require('./routes');
 
 function registerAi(app, deps) {
-    const { requireProfile, db, tmdb, library, downloadsManager, sentinel, qualityStore, probeMany, region, plays } = deps;
+    const { requireProfile, db, tmdb, library, downloadsManager, sentinel, qualityStore, probeMany, region, plays, imdbRatings } = deps;
     const gemini = deps.gemini || createGemini({ apiKey: deps.apiKey, model: deps.model });
     const staging = createStaging();
     const brief = createBrief({ raw: db.raw, library, downloadsManager, sentinel, qualityStore, staging, region, plays });
     const tools = createTools({
-        tmdb, library, downloadsManager, sentinel, qualityStore, staging, probeMany, region,
+        tmdb, library, downloadsManager, sentinel, qualityStore, staging, probeMany, region, imdbRatings,
         fetchStreams: (type, videoId) => sentinel.fetchStreams(type, videoId),
         fetchMeta: async (type, imdbId) => ((await sentinel.fetchJson(`https://v3-cinemeta.strem.io/meta/${type}/${imdbId}.json`)) || {}).meta,
         history: brief.history,
@@ -33,6 +33,7 @@ function register(ctx) {
         db: { raw: ctx.db.raw, audit: ctx.db.audit },
         tmdb: s.tmdb, library: s.library, downloadsManager: s.downloads, sentinel: s.sentinel, qualityStore: s.quality, probeMany: s.probeMany,
         region: s.region,
+        imdbRatings: s.imdbRatings,
         // the play log is optional, and looked up when read: its plugin loads after this one
         plays: (profileId) => profilePlays(ctx.plugins.get('nowplaying'), profileId),
         apiKey: ctx.config.get('GEMINI_API_KEY'), model: ctx.config.get('GEMINI_MODEL'),

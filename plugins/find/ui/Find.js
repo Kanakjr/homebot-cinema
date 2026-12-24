@@ -86,7 +86,7 @@ const Card = ({ item, selected, onSelect, onClick }) => {
                     <img src={item.poster} alt="" loading="lazy" onError={() => setBroken(true)} />
                     :
                     <div className={styles['no-art']}>{item.name}</div>}
-                <span className={styles['rating']} title={`TMDB rating from ${item.votes.toLocaleString()} votes`}>★ {item.rating.toFixed(1)}</span>
+                <span className={styles['rating']} title={item.ratingSource === 'imdb' ? 'IMDb rating' : `TMDB rating from ${item.votes.toLocaleString()} votes`}>★ {item.rating.toFixed(1)}</span>
                 {item.onServer ? <span className={styles['on-server']}>On server</span> : null}
             </div>
             <div className={styles['card-title']}>{item.name}</div>
@@ -236,8 +236,8 @@ const Find = () => {
         metadata: (
             <>
                 <div className={styles['info']}>
-                    <span className={styles['info-rating']} title="TMDB rating">★ {current.rating.toFixed(1)}</span>
-                    <span>{current.votes.toLocaleString()} {current.votes === 1 ? 'vote' : 'votes'}</span>
+                    <span className={styles['info-rating']} title={current.ratingSource === 'imdb' ? 'IMDb rating' : 'TMDB rating'}>★ {current.rating.toFixed(1)}</span>
+                    {current.ratingSource === 'imdb' ? null : <span>{current.votes.toLocaleString()} {current.votes === 1 ? 'vote' : 'votes'}</span>}
                     {current.year ? <span>{current.year}</span> : null}
                     {current.language ? <span>{current.language.toUpperCase()}</span> : null}
                     <a className={styles['info-imdb']} href={`https://www.imdb.com/title/${current.id}/`} target="_blank" rel="noopener noreferrer">IMDb ↗</a>

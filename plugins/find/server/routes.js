@@ -47,7 +47,7 @@ function parseFilters(q, defaultRegion = 'IN') {
     return f;
 }
 
-function registerFindRoutes(app, { tmdb, library }) {
+function registerFindRoutes(app, { tmdb, library, imdbRatings }) {
     const fail = (res, e) => {
         const status = e.status || 500;
         if (status === 500) console.error('[Find]', e.message);
@@ -70,7 +70,8 @@ function registerFindRoutes(app, { tmdb, library }) {
             const f = parseFilters(req.query, tmdb.region);
             const r = await tmdb.discover(f);
             const on = library.imdbIdsOnServer();
-            res.json({ ...r, items: r.items.map((i) => ({ ...i, onServer: on.has(i.id) })) });
+            const items = imdbRatings ? await imdbRatings.apply(r.items) : r.items;
+            res.json({ ...r, items: items.map((i) => ({ ...i, onServer: on.has(i.id) })) });
         } catch (e) { fail(res, e); }
     });
 }

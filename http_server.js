@@ -461,6 +461,7 @@ const plugins = loadPlugins({
         services: {
             library, downloads: downloadsManager, sentinel: sentinelDaemon, quality: qualityStore, probeMany: swarmProbe.probeMany,
             tmdb, region: tmdb.region, streamLinks, addons: readAddons, upnext: upnextService,
+            imdbRatings: require('./server/imdb_ratings').createImdbRatings({ raw: cinemaDb.raw }),
         },
         dataPath: data_path,
         settings: pluginSettings,
