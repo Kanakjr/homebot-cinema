@@ -24,6 +24,8 @@ const { FileDropProvider, PlatformProvider } = require('./common');
 const { initSSOManager } = require('./common/ssoManager');
 const { ensureProfile } = require('./common/profileGate');
 const { loadPlugins } = require('./plugins');
+const { classifyBootError } = require('./common/bootError');
+const BootErrorScreen = require('./components/BootErrorScreen');
 
 // only English is bundled; App switches to the profile's language via common/i18nLanguages (loaded on demand)
 const translations = { 'en-US': { translation: { ...enUS, ...require('./common/stringOverrides') } } };
@@ -85,6 +87,8 @@ async function startHomeBotCinema() {
     );
 }
 
-startHomeBotCinema().catch((e) => {
+startHomeBotCinema().catch(async (e) => {
     console.error('[HomeBot Cinema] Boot failure:', e);
+    const kind = await classifyBootError(e);
+    ReactDOM.createRoot(document.getElementById('app')).render(<BootErrorScreen kind={kind} />);
 });
