@@ -138,10 +138,13 @@ function setup({ episodes = 4, perDay = 40, results = null } = {}) {
         fs.utimesSync(p, old, old);
         paths.set(n, p);
     }
+    fs.mkdirSync(path.join(dir, 'movie'));
+    paths.set(99, path.join(dir, 'movie', 'film.mkv'));
     const library = {
-        list: () => ({ items: [{ id: 1 }] }),
-        get: () => ({
-            id: 1, imdbId: 'tt1', seasons: [{ season: 1, episodes: [...paths.keys()].map((n) => ({ episode: n, files: [{ id: n }] })) }],
+        // item 2 is a movie in its own folder (its file id is 99)
+        list: ({ type } = {}) => ({ items: type === 'series' ? [{ id: 1 }] : [{ id: 1 }, { id: 2 }] }),
+        get: (id) => (id === 2 ? { id: 2, files: [{ id: 99 }] } : {
+            id: 1, imdbId: 'tt1', seasons: [{ season: 1, episodes: [...paths.keys()].filter((n) => n !== 99).map((n) => ({ episode: n, files: [{ id: n }] })) }],
         }),
         filePath: (id) => paths.get(id) || null,
         coldRootList: () => [],
@@ -210,6 +213,10 @@ test('waits while a video in the folder is being written; short seasons and cold
     fs.writeFileSync(writing, 'x');
     assert.strictEqual(await s.detector.tick(), 'busy');
     fs.rmSync(writing);
+    const converting = path.join(s.dir, 'movie', 'film.tmp.mp4'); // a conversion in another title's folder
+    fs.writeFileSync(converting, 'x');
+    assert.strictEqual(await s.detector.tick(), 'busy');
+    fs.rmSync(converting);
     s.library.coldRootList = () => [s.dir];
     assert.strictEqual(await s.detector.tick(), 'idle');
     assert.strictEqual(s.requests.length, 0);

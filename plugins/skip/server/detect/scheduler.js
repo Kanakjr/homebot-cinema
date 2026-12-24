@@ -79,9 +79,11 @@ function createDetector({
             .sort((a, b) => newest(b.files).localeCompare(newest(a.files)));
     }
 
+    const coldRoots = () => (typeof library.coldRootList === 'function' ? library.coldRootList() : []);
+
     /** The files that can be read now: on a local folder (cold storage would be downloaded), inside the media roots. */
     async function readable(files) {
-        const cold = typeof library.coldRootList === 'function' ? library.coldRootList() : [];
+        const cold = coldRoots();
         const out = [];
         for (const f of files) {
             const file = library.filePath(f.id);
@@ -93,9 +95,25 @@ function createDetector({
         return out;
     }
 
-    /** Whether a video next to these files is being written (downloads, HandBrake and other converters show up like this). */
-    async function beingWritten(files) {
-        for (const dir of new Set(files.map((f) => path.dirname(f.path)))) {
+    /** Every local folder that holds a library file, movies and other shows included. */
+    function libraryDirs() {
+        const cold = coldRoots();
+        const dirs = new Set();
+        for (const row of library.list({}).items) {
+            const item = library.get(row.id);
+            if (!item) continue;
+            const files = item.files || [...item.seasons.flatMap((s) => s.episodes.flatMap((e) => e.files)), ...(item.extras || [])];
+            for (const f of files) {
+                const file = library.filePath(f.id);
+                if (file && !cold.some((r) => under(file, r))) dirs.add(path.dirname(file));
+            }
+        }
+        return [...dirs];
+    }
+
+    /** Whether a video in these folders is being written: downloads, HandBrake (name.tmp.mp4 beside the source) and the like. */
+    async function beingWritten(dirs) {
+        for (const dir of dirs) {
             let names = [];
             try { names = await fsImpl.readdir(dir); } catch (_) { continue; }
             for (const name of names) {
@@ -133,12 +151,14 @@ function createDetector({
         const signature = `${VERSION}:${minSeconds}:${files.map((f) => `${f.id}=${f.stamp}`).join(',')}`;
         const done = getSeason.get(season.key);
         if (done && done.signature === signature) return 'skipped';
-        if (await beingWritten(files)) return 'busy';
+        const dirs = libraryDirs();
+        if (await beingWritten(dirs)) return 'busy';
 
         for (const f of files) {
             if (havePrint(f)) continue;
             if (stopped || busy()) return 'busy';
             if (madeToday() >= perDay) return 'limit';
+            if (await beingWritten(dirs)) return 'busy'; // a conversion may have started since the last file
             let print = null;
             try {
                 print = Buffer.from((await work({ op: 'print', file: f.path })).print, 'base64');

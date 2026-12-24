@@ -12,8 +12,7 @@ Contract: docs/plugins.md. This file is only what is special about this plugin.
 - **Intro detection** (`server/detect/`, off unless `SKIP_DETECT=1`): for library seasons with 3+ episodes.
   - `fingerprint.js` (own band-energy words from 8 kHz mono, first 12 min or half the file), `match.js` (shared stretch of
     10-120 s; at least 2 other episodes must agree within 4 s on both ends), `worker.js` (low-priority child, killed with its
-    ffmpeg by `runner.js`), `scheduler.js` (one file at a time, only while `ctx.services.activity` is quiet and no library
-    video is being written; daily limit; resumable; cold-storage folders are never read). `GET /api/skip/detect` (admin): progress.
+    ffmpeg by `runner.js`), `scheduler.js` (one file at a time, only while `ctx.services.activity` is quiet and no video in any local library folder changed in the last 3 minutes (checked before each file); daily limit; resumable; cold-storage folders are never read). `GET /api/skip/detect` (admin): progress.
   - Results are per library file (and its size + mtime), so they are returned only for `file=lf_<n>`, only when no published
     intro exists and nothing published overlaps them (`source: 'detected'`, never auto-skipped).
   - `skip_detected` rows carry the confidence. There is no "this time is wrong" control.
