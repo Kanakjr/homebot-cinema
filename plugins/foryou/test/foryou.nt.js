@@ -235,7 +235,7 @@ test('routes: /rows caches per profile, /feedback updates taste & excludes, /ref
     const db = openDb(':memory:', ':memory:');
     const tmdbMock = mkFakeTmdb(db);
     // Insert adult profile (id=1) and kid profile (id=2)
-    db.raw.prepare('INSERT INTO profiles (id, name, is_kid, created_at) VALUES (1, \'Kanak\', 0, \'2026-01-01\')').run();
+    db.raw.prepare('INSERT INTO profiles (id, name, is_kid, created_at) VALUES (1, \'Alex\', 0, \'2026-01-01\')').run();
     db.raw.prepare('INSERT INTO profiles (id, name, is_kid, created_at) VALUES (2, \'Junior\', 1, \'2026-01-01\')').run();
     const recent = {
         uid: null,
@@ -255,7 +255,7 @@ test('routes: /rows caches per profile, /feedback updates taste & excludes, /ref
 
     const app = express();
     app.use(express.json());
-    let activeProfile = { id: 1, name: 'Kanak', is_kid: 0 };
+    let activeProfile = { id: 1, name: 'Alex', is_kid: 0 };
     const { ctx, disabled } = fakeCtx({ id: 'foryou', app, db, services: { tmdb: tmdbMock.tmdb, library: fakeLibrary } });
     // Override requireProfile so test can switch between adult (1) and kid (2)
     const testCtx = Object.create(ctx);

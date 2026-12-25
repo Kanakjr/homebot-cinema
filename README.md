@@ -111,7 +111,7 @@ Click the sparkle button in the top bar and ask: *"something light under two hou
 
 | | |
 |:---:|:---:|
-| ![Movie details with stream quality sorting, ratings and server status](docs/screenshots/title-page.webp) | ![Series details with Sentinel auto-download monitoring and episode picker](docs/screenshots/series-details.webp) |
+| ![Movie details with cast, ratings and similar titles](docs/screenshots/title-page.webp) | ![Series details with Sentinel auto-download monitoring and episode picker](docs/screenshots/series-details.webp) |
 | **Movie details**: streams sorted by quality profile & server status | **Series details**: Sentinel episode monitoring & season picker |
 | ![Server library: on-server titles with watched badges](docs/screenshots/library.webp) | ![Release calendar with on-server episode indicators](docs/screenshots/calendar.webp) |
 | **Server library**: separate for every household profile | **Calendar**: upcoming episode releases with server markers |
@@ -285,8 +285,9 @@ content you use. Use it for media you have the right to access.
   project is not endorsed by it.
 - Discovery data and images come from [TMDB](https://www.themoviedb.org): *this product uses the TMDB API but is not
   endorsed or certified by TMDB.* Recommendations use [Google Gemini](https://ai.google.dev).
-- The logo, brand assets and profile avatars are original artwork made for this project
-  ([`scripts/brand`](scripts/brand)).
+- The logo and app icons are original artwork made for this project ([`scripts/brand`](scripts/brand)).
+- Some preset avatars and the empty-state pictures show characters and people from films, series, games and anime. They
+  belong to their respective owners and are not covered by this repository's license.
 - Posters, backdrops and descriptions shown in the app come from the addons and services you configure and belong to
   their respective owners.
 

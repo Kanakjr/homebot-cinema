@@ -10,7 +10,7 @@ The images the main [README](../../README.md) and [GitHub Pages website](https:/
 | `smart-filters.webp` | Smart filters: streaming service, rating slider, runtime, year, genre |
 | `quick-picks.webp` | Smart filters: quick picks menu of curated charts and genres |
 | `search.webp` | Unified search across all configured addon catalogs |
-| `title-page.webp` / `movie-details.webp` | Movie details: streams sorted by quality profile, ratings, server status |
+| `title-page.webp` / `movie-details.webp` | Movie details: cast, ratings, similar titles |
 | `series-details.webp` | Series details: Sentinel auto-download monitoring and episode picker |
 | `player.webp` | Video player: playback controls, seekbar chapter markers, stream info |
 | `player-metalfx.webp` | Apple MetalFX AI 4K Upscaler HUD telemetry (macOS desktop app) |
@@ -18,7 +18,7 @@ The images the main [README](../../README.md) and [GitHub Pages website](https:/
 | `library.webp` | Server library: on-server movies and series with watched badges |
 | `calendar.webp` | Calendar: upcoming episode release schedule with on-server markers |
 | `downloads.webp` | Downloads: storage capacity, active torrents, Sentinel monitor status |
-| `admin-overview.webp` | Admin overview: storage metrics, library maintenance, Sentinel, people |
+| `admin-overview.webp` | Admin overview: storage, library, downloads, Sentinel, people |
 | `admin-plugins.webp` | Admin Plugins manager: toggling, settings and status for all 13 plugins |
 | `watch-stats.webp` | Watch stats (#/stats): hours per day, streaks, top devices, hourly charts |
 | `settings.webp` | Appearance settings: accent color palette, AMOLED black, corner radius |
@@ -29,6 +29,6 @@ The images the main [README](../../README.md) and [GitHub Pages website](https:/
 
 - Crop out the browser's address bar and tabs (they show your hostname and account), and any hover-link tooltip at the bottom.
 - Look at the whole image before committing: no emails, tokens, private addon names or URLs, and no stream lists with release names or source names.
-- Profile pictures: use the avatars in `server/avatars/` (original artwork). Do not publish character or actor images.
+- Profile names: use placeholders, never the names of people in your household.
 - Save as WebP (quality about 86) to keep the repository small: `cwebp -q 86 in.png -o out.webp`.
 - Only publish artwork you have the right to share. Posters shown by the app belong to their owners.

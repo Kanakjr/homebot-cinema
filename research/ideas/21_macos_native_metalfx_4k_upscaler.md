@@ -4,7 +4,7 @@
 > **Status:** Ready for Implementation  
 > **Component:** `desktop/src-tauri/` (Tauri + libmpv) & `src/` (Player UI)  
 > **Hardware Target:** Apple Silicon Macs (M1/M2/M3/M4, macOS 13.0+)  
-> **Empirical Validation:** Benchmarked on Apple M4: **5.416 ms latency**, **184.6 FPS**, **13.0% frame budget utilization**, **+78% to +327% sharpness increase** (see [metalfx_test_results.md](file:///Users/kanakjr/.gemini/antigravity/brain/c04a826d-0f18-4800-bd80-c5dc57dc55ec/metalfx_test_results.md)).
+> **Empirical Validation:** Benchmarked on Apple M4: **5.416 ms latency**, **184.6 FPS**, **13.0% frame budget utilization**, **+78% to +327% sharpness increase**.
 
 ---
 
@@ -292,7 +292,7 @@ fn toggle_ai_upscale(enable: bool) -> Result<bool, String> {
 
 ### Phase 4: React UI Toggle in Player Controls
 
-In the web frontend player ([`src/routes/Player/`](file:///Users/kanakjr/HomeServer/Apps/cinema/src/routes/Player/)):
+In the web frontend player ([`src/routes/Player/`](../../src/routes/Player/)):
 
 1. **Detect Native Desktop Environment:**
    ```javascript
