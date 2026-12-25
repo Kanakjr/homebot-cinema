@@ -47,6 +47,14 @@ function parsePlayerPath(input) {
     return null;
 }
 
+// { id, type, season, episode } of a playTitle command, or null when it does not name a title
+function parseTitle(payload) {
+    const p = payload || {};
+    if (!/^tt\d{1,10}$/.test(String(p.id || '')) || (p.type !== 'movie' && p.type !== 'series')) return null;
+    const episodic = p.type === 'series' && Number.isInteger(p.season) && Number.isInteger(p.episode);
+    return { id: p.id, type: p.type, ...(episodic ? { season: p.season, episode: p.episode } : {}) };
+}
+
 const KEY_CODES = {
     ArrowUp: 38,
     ArrowDown: 40,
@@ -68,5 +76,6 @@ module.exports = {
     detectDeviceName,
     formatDisplayTitle,
     parsePlayerPath,
+    parseTitle,
     KEY_CODES,
 };

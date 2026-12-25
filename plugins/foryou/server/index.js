@@ -22,7 +22,7 @@ function register(ctx, { now = () => Date.now() } = {}) {
         log: ctx.log,
     });
 
-    registerRoutes({
+    const { rowsFor } = registerRoutes({
         app: ctx.app,
         requireProfile: ctx.auth.requireProfile,
         db: ctx.db,
@@ -38,7 +38,7 @@ function register(ctx, { now = () => Date.now() } = {}) {
         log: ctx.log,
     });
 
-    return { store, indexer };
+    return { store, indexer, rowsFor };
 }
 
 module.exports = { register };

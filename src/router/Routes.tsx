@@ -73,7 +73,20 @@ const Routes = () => {
             typeof document.startViewTransition === 'function' &&
             !window.matchMedia('(prefers-reduced-motion: reduce)').matches
         ) {
-            document.startViewTransition(() => flushSync(updateViews));
+            // HomeBot: the browser calls back with the next frame, and a covered window gets none. A film started from a
+            // phone or iPad would wait until someone looks, so do not wait for the animation longer than this.
+            let done = false;
+            const update = () => {
+                if (done) return;
+                done = true;
+                flushSync(updateViews);
+            };
+            const transition = document.startViewTransition(update);
+            setTimeout(() => {
+                if (done) return;
+                transition.skipTransition();
+                update();
+            }, 400);
         } else {
             updateViews();
         }

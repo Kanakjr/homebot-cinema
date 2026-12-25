@@ -11,8 +11,8 @@
 //   CF_ACCESS_AUD    AUD tag(s) of the Access app(s), comma separated (strongly recommended)
 //   ADMIN_EMAILS     comma separated list of admin login emails   (required for admin)
 //   CF_ACCESS_AUD_PATHS  "<aud>=/api/mcp": an Access app whose tokens open that one path and nothing else (comma separated)
-//   MCP_LOCAL_TOKEN  an assistant on this home network signs in to /api/mcp with "Authorization: Bearer <it>" (32+ chars;
-//                    unset: off). It acts as the first ADMIN_EMAILS login and opens no other path.
+//   MCP_LOCAL_TOKEN  an assistant on this home network signs in to /api/mcp and /api/homebot with "Authorization: Bearer <it>" (32+ chars;
+//                    unset: off). It acts as the first ADMIN_EMAILS login and opens no other path; each request is bound to the one it asked for.
 //   NODE_ENV=development + DEV_EMAIL=you@example.com  -> local dev bypass only
 
 const crypto = require('crypto');
@@ -78,14 +78,14 @@ function createAuth({ db, env = process.env, jwks } = {}) {
         console.warn('[Auth] ADMIN_EMAILS is empty: nobody will have admin access.');
     }
 
-    // The local assistant key: one path, and never for a request that came in through Cloudflare.
-    const LOCAL_PATH = '/api/mcp';
+    // The local assistant key: these exact paths, and never for a request that came in through Cloudflare.
+    const LOCAL_PATHS = ['/api/mcp', '/api/homebot'];
     const digest = (s) => crypto.createHash('sha256').update(s).digest();
     function localAssistant(req) {
-        if (cfg.localToken.length < 32 || !cfg.admins.length || rawPath(req) !== LOCAL_PATH) return null;
+        if (cfg.localToken.length < 32 || !cfg.admins.length || !LOCAL_PATHS.includes(rawPath(req))) return null;
         if (req.headers['cf-ray'] || req.headers['cf-connecting-ip'] || req.headers['cf-access-jwt-assertion']) return null;
         const sent = /^Bearer (\S+)$/.exec(String(req.headers.authorization || ''));
-        return sent && crypto.timingSafeEqual(digest(sent[1]), digest(cfg.localToken)) ? { email: cfg.admins[0], boundTo: LOCAL_PATH } : null;
+        return sent && crypto.timingSafeEqual(digest(sent[1]), digest(cfg.localToken)) ? { email: cfg.admins[0], boundTo: rawPath(req) } : null;
     }
 
     // Resolves to { email, boundTo } or null. Never throws. boundTo: the one path this login is limited to, else null.

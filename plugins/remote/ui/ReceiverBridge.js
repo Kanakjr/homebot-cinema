@@ -6,8 +6,9 @@
 const React = require('react');
 const { useToast } = require('stremio/common');
 const useServerEvents = require('stremio/common/useServerEvents');
-const { useRemoteState, getPlayerBridge, pushPlay, setConnectedControllers } = require('./remoteState');
-const { KEY_CODES, parsePlayerPath } = require('./logic');
+const usePlayResolve = require('stremio/common/usePlayResolve');
+const { useRemoteState, getPlayerBridge, setStartOver, pushPlay, setConnectedControllers } = require('./remoteState');
+const { KEY_CODES, parsePlayerPath, parseTitle } = require('./logic');
 
 function dispatchSyntheticKey(keyName, code, keyCode) {
     const activeEl = document.activeElement || document.body;
@@ -35,6 +36,7 @@ function dispatchSyntheticKey(keyName, code, keyCode) {
 const ReceiverBridge = () => {
     const toast = useToast();
     const { deviceId, isReceiverEnabled, selectedTargetId, targets } = useRemoteState();
+    const { play: playBest } = usePlayResolve();
     const commandHandlerRef = React.useRef(null);
 
     // 1. Target screen SSE receiver (multiplexed onto the single shared /api/events SSE stream)
@@ -103,6 +105,16 @@ const ReceiverBridge = () => {
                 }
                 break;
             }
+            case 'playTitle': {
+                // the same one-click Play as the title page: it finds the best version that plays well
+                const title = parseTitle(payload);
+                if (title) {
+                    setStartOver(payload.fromStart === true ? title.id : null);
+                    toast.show({ type: 'info', title: 'Finding the best version', message: `From ${fromName}`, timeout: 4000 });
+                    playBest(title).then((started) => { if (!started) setStartOver(null); });
+                }
+                break;
+            }
             case 'pause': {
                 if (bridge && typeof bridge.onPause === 'function') {
                     bridge.onPause();
@@ -158,9 +170,8 @@ const ReceiverBridge = () => {
                 break;
             }
             case 'setVolume': {
-                const video = document.querySelector('video');
-                if (video && payload && typeof payload.volume === 'number') {
-                    video.volume = Math.max(0, Math.min(1, payload.volume / 100));
+                if (bridge && typeof bridge.setVolume === 'function' && payload && typeof payload.volume === 'number') {
+                    bridge.setVolume(Math.max(0, Math.min(100, payload.volume)));
                     toast.show({
                         type: 'info',
                         title: `🔊 Volume: ${payload.volume}%`,

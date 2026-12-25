@@ -1289,6 +1289,7 @@ const Player = () => {
                 timeMs={video.state.time}
                 durationMs={video.state.duration}
                 paused={video.state.paused}
+                buffering={!!video.state.buffering || !video.state.loaded}
                 playbackSpeed={video.state.playbackSpeed}
                 live={livePlayback}
                 controlsHidden={overlayHidden}
@@ -1298,6 +1299,8 @@ const Player = () => {
                 setPlaybackSpeed={onPlaybackSpeedChanged}
                 toggleControls={toggleControlsOverlay}
                 togglePlay={onTogglePlayRequested}
+                volume={video.state.volume}
+                setVolume={onVolumeChangeRequested}
                 playNext={onNextVideoRequested}
                 reportCreditsStart={onCreditsStartReported}
                 reportMarks={onMarksReported}

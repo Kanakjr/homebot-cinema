@@ -92,6 +92,12 @@ test('targets: update playback state and nowPlaying info', () => {
     assert.equal(updated.nowPlaying.volume, 85);
     assert.equal(updated.nowPlaying.paused, false);
 
+    // Loading is passed on while it plays, and never for a paused film
+    const np = { title: 'X', type: 'movie', metaId: 'tt100', videoId: 'tt100', timeMs: 0, durationMs: 1000 };
+    assert.equal(updated.nowPlaying.loading, false);
+    assert.equal(reg.updateState({ targetId: updated.id, state: 'playing', nowPlaying: { ...np, paused: false, loading: true } }).nowPlaying.loading, true);
+    assert.equal(reg.updateState({ targetId: updated.id, state: 'paused', nowPlaying: { ...np, paused: true, loading: true } }).nowPlaying.loading, false);
+
     // Pause updates state to paused
     const paused = reg.updateState({
         targetId: 'mac-mini-1',
@@ -104,6 +110,17 @@ test('targets: update playback state and nowPlaying info', () => {
     assert.equal(paused.state, 'paused');
     assert.equal(paused.nowPlaying.paused, true);
     assert.equal(paused.nowPlaying.timeMs, 50000);
+});
+
+test('targets: a screen that comes back without a player is no longer playing', () => {
+    const registry = createTargetRegistry();
+    registry.registerTarget({ targetId: 'mac', name: 'Mac', playerOpen: false });
+    registry.updateState({ targetId: 'mac', state: 'playing', nowPlaying: { title: 'A Film', timeMs: 5000 } });
+    registry.registerTarget({ targetId: 'mac', name: 'Mac', playerOpen: true });
+    assert.equal(registry.listTargets()[0].state, 'playing', 'signing on again while it plays changes nothing');
+    registry.registerTarget({ targetId: 'mac', name: 'Mac', playerOpen: false });
+    assert.equal(registry.listTargets()[0].state, 'idle');
+    assert.equal(registry.listTargets()[0].nowPlaying, null);
 });
 
 test('targets: sendCommand delivers to active SSE target stream', () => {
@@ -418,4 +435,18 @@ test('targets: connected is true only while the receiver stream is open', () => 
     res.end(); // the app quit: stream closes
     assert.equal(listed().connected, false);
     assert.equal(listed().online, true); // still online for the TTL, which is why boards need `connected`
+});
+
+test('a closed screen is no longer connected, also when it registered again meanwhile', () => {
+    const reg = createTargetRegistry();
+    const who = { login: 'a@b.c' };
+    const closers = [];
+    const req = { on: (ev, cb) => { if (ev === 'close') closers.push(cb); } };
+    reg.registerTarget({ targetId: 'mac', name: 'Mac' }, who);
+    reg.attachTargetStream('mac', { sendEvent: () => undefined }, req, who);
+    reg.registerTarget({ targetId: 'mac', name: 'Mac' }, who);
+    assert.equal(reg.listTargets(who.login)[0].connected, true);
+    closers.forEach((cb) => cb());
+    assert.equal(reg.listTargets(who.login)[0].connected, false);
+    assert.equal(reg.sendCommand('mac', 'pause', {}, who).delivered, false);
 });

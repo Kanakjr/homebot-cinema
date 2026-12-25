@@ -91,7 +91,8 @@ function register(ctx, { now = () => Date.now() } = {}) {
         res.json({ removed });
     });
 
-    return {};
+    // the linked profile, for plugin "homebot" (same person, same switches)
+    return { linkOf: (email) => links.get(email) };
 }
 
 module.exports = { register, PATH };

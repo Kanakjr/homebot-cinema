@@ -1,0 +1,11 @@
+{
+    "id": "homebot",
+    "name": "HomeBot remote",
+    "description": "Lets the HomeBot app on the home network browse this profile's titles, play one on an open screen and control it. Needs MCP_LOCAL_TOKEN, a link under Settings, AI assistants, and the remote plugin.",
+    "version": "0.1.0",
+    "defaultEnabled": false,
+    "requires": ["mcp", "remote"],
+    "env": [
+        { "name": "MCP_LOCAL_TOKEN", "required": true, "description": "The home-network key HomeBot signs in with (32+ characters), shared with the AI assistants plugin." }
+    ]
+}

@@ -9,6 +9,7 @@ const ID_RE = /^[a-zA-Z0-9:_-]{1,64}$/;
 
 const ALLOWED_ACTIONS = new Set([
     'play',
+    'playTitle',
     'pause',
     'resume',
     'togglePause',
@@ -136,14 +137,17 @@ function createTargetRegistry({ now = Date.now, ttlMs = TARGET_TTL_MS } = {}) {
         const isDesktop = body && typeof body.isDesktop === 'boolean' ? body.isDesktop : (existing ? existing.isDesktop : false);
         const capabilities = Array.isArray(body && body.capabilities) ? body.capabilities : (existing ? existing.capabilities : Array.from(ALLOWED_ACTIONS));
 
+        // A page that signs on without a player: whatever it played before was closed without saying so
+        const closed = !!(body && body.playerOpen === false);
+
         const updated = {
             id,
             name,
             device,
             isDesktop,
             capabilities,
-            state: existing ? existing.state : 'idle',
-            nowPlaying: existing ? existing.nowPlaying : null,
+            state: existing && !closed ? existing.state : 'idle',
+            nowPlaying: existing && !closed ? existing.nowPlaying : null,
             pendingCommands: existing ? existing.pendingCommands : [],
             res: existing ? existing.res : null,
             login: actorLogin || (existing ? existing.login : null),
@@ -189,6 +193,7 @@ function createTargetRegistry({ now = Date.now, ttlMs = TARGET_TTL_MS } = {}) {
                 timeMs: sanitizeNum(np.timeMs),
                 durationMs: sanitizeNum(np.durationMs),
                 paused: np.paused === true,
+                loading: np.loading === true && np.paused !== true,
                 volume: typeof np.volume === 'number' ? Math.max(0, Math.min(100, Math.round(np.volume))) : (target.nowPlaying ? target.nowPlaying.volume : 100),
                 muted: np.muted === true,
                 updatedAt: t,
@@ -362,9 +367,10 @@ function createTargetRegistry({ now = Date.now, ttlMs = TARGET_TTL_MS } = {}) {
         broadcastTargets();
 
         const cleanup = () => {
-            if (target.res === sink) {
-                target.res = null;
-                target.lastSeen = now();
+            const current = targets.get(id); // registering again replaces the record
+            if (current && current.res === sink) {
+                current.res = null;
+                current.lastSeen = now();
                 broadcastTargets();
             }
         };

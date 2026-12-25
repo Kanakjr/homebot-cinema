@@ -254,7 +254,16 @@ function createUpNext({ raw, fetchImpl = fetch, now = Date.now, concurrency = 6 
         return upcomingEpisodes(shows, metas, now(), opts);
     }
 
-    return { continueFor, continueWatching, upcoming, meta };
+    /** Every numbered episode of a show, with what the profile has watched. */
+    async function episodesOf(profileId, id) {
+        const m = await meta(id);
+        if (!m) return [];
+        const st = (itemsById(buckets(profileId)).get(id) || {}).state || {};
+        const watched = decodeWatched(st.watched, (m.videos || []).map((v) => v.id));
+        return episodes(m).map((v) => ({ ...shapeEpisode(v), watched: watched.has(v.id) }));
+    }
+
+    return { continueFor, continueWatching, upcoming, meta, episodesOf };
 }
 
 function registerUpNextRoutes(app, { upnext, requireProfile }) {

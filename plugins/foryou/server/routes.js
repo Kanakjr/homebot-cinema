@@ -118,50 +118,53 @@ function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer
         const byId = new Map((await imdbRatings.apply(payload.rows.flatMap((r) => r.items))).map((i) => [i.id, i]));
         return { ...payload, rows: payload.rows.map((r) => ({ ...r, items: r.items.map((i) => byId.get(i.id) || i) })) };
     }
+    async function rowsFor(profile, { scope = 'full', typeFilter = 'all', onlyOnServer = false, excludeIds = [] } = {}) {
+        const ctx = await loadContext(profile);
+        const cacheKey = `${profile.id}:${ctx.isKid ? 1 : 0}:${scope}:${typeFilter}:${onlyOnServer ? 1 : 0}:${excludeIds.join(',')}`;
+        const cached = store.getCache(cacheKey, ctx.fingerprint, CACHE_TTL_MS);
+        if (cached) return withImdb(cached);
+
+        // a base profile with no lanes picked has nothing to anchor on: rank from behaviour as before
+        const curated = !!ctx.entry && Object.keys(ctx.entry.base.lanes).length > 0;
+        const built = (curated ? buildCuratedRows : buildRows)({
+            ...(curated ? { base: ctx.entry.base, peopleTitles: ctx.entry.primed.peopleTitles || {}, tagged: ctx.entry.primed.tagged || {}, hot: ctx.entry.primed.hot || [], trendingIds: store.getTrending().ids } : {}),
+            profileName: profile.name || 'You',
+            isKid: ctx.isKid,
+            history: ctx.history,
+            saved: ctx.saved,
+            feedbackMap: ctx.feedbackMap,
+            pool: ctx.pool,
+            titlesById: ctx.titlesById,
+            onServerSet: ctx.onServerSet,
+            genreByKey: ctx.genres.byKey,
+            excludeIds,
+            scope,
+            typeFilter,
+            onlyOnServer,
+            seedSalt: ctx.seedSalt,
+            now: now(),
+        });
+
+        const payload = {
+            configured: true,
+            profile: { id: profile.id, name: profile.name, isKid: ctx.isKid },
+            ...built,
+            hasBase: curated,
+            // only while a new or edited profile has nothing indexed; the daily refresh is silent, so rows do not move mid-visit
+            building: curated && !ctx.entry.primedAt && indexer.isPriming(profile.id),
+            builtAt: new Date(now()).toISOString(),
+        };
+        if (!payload.building) store.setCache(cacheKey, ctx.fingerprint, payload);
+        return withImdb(payload);
+    }
     app.get('/api/foryou/rows', requireProfile, async (req, res) => {
         try {
-            const scope = req.query.scope === 'board' ? 'board' : 'full';
-            const typeFilter = req.query.type === 'movie' || req.query.type === 'series' ? req.query.type : 'all';
-            const onlyOnServer = req.query.onServer === '1' || req.query.onServer === 'true';
-            const excludeIds = String(req.query.exclude || '').split(',').map((s) => s.trim()).filter((id) => ID_RE.test(id)).slice(0, 40);
-
-            const ctx = await loadContext(req.profile);
-            const cacheKey = `${req.profile.id}:${ctx.isKid ? 1 : 0}:${scope}:${typeFilter}:${onlyOnServer ? 1 : 0}:${excludeIds.join(',')}`;
-            const cached = store.getCache(cacheKey, ctx.fingerprint, CACHE_TTL_MS);
-            if (cached) return res.json(await withImdb(cached));
-
-            // a base profile with no lanes picked has nothing to anchor on: rank from behaviour as before
-            const curated = !!ctx.entry && Object.keys(ctx.entry.base.lanes).length > 0;
-            const built = (curated ? buildCuratedRows : buildRows)({
-                ...(curated ? { base: ctx.entry.base, peopleTitles: ctx.entry.primed.peopleTitles || {}, tagged: ctx.entry.primed.tagged || {}, hot: ctx.entry.primed.hot || [], trendingIds: store.getTrending().ids } : {}),
-                profileName: req.profile.name || 'You',
-                isKid: ctx.isKid,
-                history: ctx.history,
-                saved: ctx.saved,
-                feedbackMap: ctx.feedbackMap,
-                pool: ctx.pool,
-                titlesById: ctx.titlesById,
-                onServerSet: ctx.onServerSet,
-                genreByKey: ctx.genres.byKey,
-                excludeIds,
-                scope,
-                typeFilter,
-                onlyOnServer,
-                seedSalt: ctx.seedSalt,
-                now: now(),
-            });
-
-            const payload = {
-                configured: true,
-                profile: { id: req.profile.id, name: req.profile.name, isKid: ctx.isKid },
-                ...built,
-                hasBase: curated,
-                // only while a new or edited profile has nothing indexed; the daily refresh is silent, so rows do not move mid-visit
-                building: curated && !ctx.entry.primedAt && indexer.isPriming(req.profile.id),
-                builtAt: new Date(now()).toISOString(),
-            };
-            if (!payload.building) store.setCache(cacheKey, ctx.fingerprint, payload);
-            res.json(await withImdb(payload));
+            res.json(await rowsFor(req.profile, {
+                scope: req.query.scope === 'board' ? 'board' : 'full',
+                typeFilter: req.query.type === 'movie' || req.query.type === 'series' ? req.query.type : 'all',
+                onlyOnServer: req.query.onServer === '1' || req.query.onServer === 'true',
+                excludeIds: String(req.query.exclude || '').split(',').map((s) => s.trim()).filter((id) => ID_RE.test(id)).slice(0, 40),
+            }));
         } catch (e) {
             log.warn(`rows failed for profile ${req.profile && req.profile.id}: ${e.message}`);
             res.status(e.status || 500).json({ error: e.message || 'foryou_failed' });
@@ -344,6 +347,8 @@ function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer
             res.status(e.status || 500).json({ error: e.message || 'feedback_save_failed' });
         }
     });
+
+    return { rowsFor };
 }
 
 module.exports = { registerRoutes };

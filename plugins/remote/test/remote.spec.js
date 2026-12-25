@@ -11,6 +11,7 @@ const {
     detectDeviceName,
     formatDisplayTitle,
     parsePlayerPath,
+    parseTitle,
     KEY_CODES,
 } = require('../ui/logic');
 
@@ -83,6 +84,17 @@ describe('remote plugin', () => {
             expect(formatDisplayTitle('Inception', null)).toBe('Inception');
             expect(formatDisplayTitle(null, 'Severance')).toBe('Severance');
             expect(formatDisplayTitle(null, null)).toBe('Playing Media');
+        });
+    });
+
+    describe('parseTitle', () => {
+        it('takes a film or an episode', () => {
+            expect(parseTitle({ id: 'tt100', type: 'movie', season: 1, episode: 2 })).toEqual({ id: 'tt100', type: 'movie' });
+            expect(parseTitle({ id: 'tt200', type: 'series', season: 0, episode: 5 })).toEqual({ id: 'tt200', type: 'series', season: 0, episode: 5 });
+            expect(parseTitle({ id: 'tt200', type: 'series' })).toEqual({ id: 'tt200', type: 'series' });
+        });
+        it('refuses anything else', () => {
+            for (const bad of [null, {}, { id: 'x', type: 'movie' }, { id: 'tt1', type: 'channel' }, { id: 'tt1/../x', type: 'movie' }]) expect(parseTitle(bad)).toBe(null);
         });
     });
 

@@ -112,6 +112,8 @@ const listeners = new Set();
 let controllerSubscribed = false;
 let pollTimer = null;
 let toastTimer = null;
+const START_OVER_MS = 3 * 60 * 1000; // finding a version can take a while; after this the wish is forgotten
+let startOver = null; // { id, until }: the title a remote asked to play from its start
 let activePlayerControls = null; // Registered by PlayerReceiverBridge
 
 function emit(patch) {
@@ -201,6 +203,7 @@ async function registerCurrentDevice() {
             name: state.deviceName,
             device: detected.isDesktop ? 'Desktop app on macOS' : (detected.name || 'Web Browser'),
             isDesktop: state.isDesktop,
+            playerOpen: !!activePlayerControls,
         }, pm.profileHeaders());
     } catch (_) { /* ignore */ }
 }
@@ -251,6 +254,18 @@ function selectTarget(targetId) {
 
 function disconnectTarget() {
     selectTarget(null);
+}
+
+function setStartOver(id) {
+    startOver = id ? { id, until: Date.now() + START_OVER_MS } : null;
+}
+
+/** True once, for the title that was asked to start over. */
+function takeStartOver(id) {
+    if (!startOver || startOver.id !== id) return false;
+    const hit = Date.now() < startOver.until;
+    startOver = null;
+    return hit;
 }
 
 function setConnectedControllers(controllers) {
@@ -372,6 +387,8 @@ function getPlayerBridge() {
 }
 
 module.exports = {
+    setStartOver,
+    takeStartOver,
     useRemoteState,
     selectTarget,
     disconnectTarget,
