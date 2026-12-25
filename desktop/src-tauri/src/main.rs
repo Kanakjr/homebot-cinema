@@ -763,6 +763,9 @@ fn main() {
                 .transparent(true)
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true)
+                // macOS suspends the page of a hidden window: a film started from a phone or iPad would wait until
+                // someone shows it again (macOS 14+, ignored before)
+                .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
                 .initialization_script(shell::SHIM)
                 .initialization_script(gamepad::SHIM);
             if remote && std::env::var("SPIKE_INCOGNITO").is_ok() {
