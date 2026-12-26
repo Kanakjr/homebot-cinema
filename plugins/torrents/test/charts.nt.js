@@ -41,11 +41,12 @@ test('extracts magnet link and parses size strings', () => {
 
 test('validates operator chart config JSON', () => {
     const cfg = parseChartsConfig(JSON.stringify([
-        { id: 'movies_popular', label: 'Popular Movies', url: 'https://example.org/movies', type: 'movie' },
+        { id: 'movies_popular', label: 'Popular Movies', url: 'https://example.org/movies', urls: ['https://example.org/movies', 'https://example.org/top'], type: 'movie' },
         { id: 'bad', url: 'javascript:alert(1)' },
     ]));
     assert.equal(cfg.length, 1);
     assert.equal(cfg[0].id, 'movies_popular');
+    assert.deepEqual(cfg[0].extraUrls, ['https://example.org/top']);
 });
 
 test('persists resolved magnets in SQLite across client instances', () => {

@@ -110,16 +110,27 @@ function parseChartsConfig(rawJson) {
     }
     if (!Array.isArray(parsed)) return [];
     return parsed
-        .filter((c) => c && typeof c.id === 'string' && /^[a-z0-9_-]{2,32}$/i.test(c.id) && typeof c.url === 'string' && /^https?:\/\//i.test(c.url))
-        .map((c) => ({
-            id: c.id.toLowerCase(),
-            label: String(c.label || c.id).slice(0, 40),
-            url: c.url,
-            fallbackUrl: typeof c.fallbackUrl === 'string' && /^https?:\/\//i.test(c.fallbackUrl) ? c.fallbackUrl : null,
-            type: c.type === 'series' ? 'series' : 'movie',
-            foreignOnly: Boolean(c.foreignOnly),
-            indexerLabel: String(c.source || 'Chart').slice(0, 40),
-        }));
+        .filter((c) => c && typeof c.id === 'string' && /^[a-z0-9_-]{2,32}$/i.test(c.id) && (
+            (typeof c.url === 'string' && /^https?:\/\//i.test(c.url))
+            || (Array.isArray(c.urls) && c.urls.some((u) => typeof u === 'string' && /^https?:\/\//i.test(u)))
+        ))
+        .map((c) => {
+            const urlList = Array.isArray(c.urls)
+                ? c.urls.filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u))
+                : [];
+            const primary = typeof c.url === 'string' && /^https?:\/\//i.test(c.url) ? c.url : urlList[0];
+            const extraUrls = urlList.filter((u) => u !== primary);
+            return {
+                id: c.id.toLowerCase(),
+                label: String(c.label || c.id).slice(0, 40),
+                url: primary,
+                extraUrls,
+                fallbackUrl: typeof c.fallbackUrl === 'string' && /^https?:\/\//i.test(c.fallbackUrl) ? c.fallbackUrl : null,
+                type: c.type === 'series' ? 'series' : 'movie',
+                foreignOnly: Boolean(c.foreignOnly),
+                indexerLabel: String(c.source || 'Chart').slice(0, 40),
+            };
+        });
 }
 
 function createChartsClient({ chartsJson, solverUrl = '', raw = null, fetchImpl = fetch, timeoutMs = DEFAULT_SOLVER_TIMEOUT_MS, now = () => Date.now() }) {
@@ -127,7 +138,7 @@ function createChartsClient({ chartsJson, solverUrl = '', raw = null, fetchImpl 
     const solver = String(solverUrl || '').trim().replace(/\/+$/, '');
     const allowedOrigins = new Set();
     for (const c of charts) {
-        for (const u of [c.url, c.fallbackUrl]) {
+        for (const u of [c.url, ...(c.extraUrls || []), c.fallbackUrl]) {
             if (!u) continue;
             try { allowedOrigins.add(new URL(u).origin); } catch (_) { /* ignore invalid */ }
         }
@@ -216,12 +227,20 @@ function createChartsClient({ chartsJson, solverUrl = '', raw = null, fetchImpl 
     async function fetchChart(chartId) {
         const cfg = charts.find((c) => c.id === chartId);
         if (!cfg) throw Object.assign(new Error('invalid_category'), { status: 400 });
-        const items = await tryFetchUrl(cfg.url, cfg, 3);
-        if (items.length > 0) return items;
-        if (cfg.fallbackUrl) {
-            return tryFetchUrl(cfg.fallbackUrl, cfg, 2);
+        let combined = await tryFetchUrl(cfg.url, cfg, 3);
+        if (combined.length === 0 && cfg.fallbackUrl) {
+            combined = await tryFetchUrl(cfg.fallbackUrl, cfg, 2);
         }
-        return [];
+        // Optional extra chart URLs (e.g. top-100 / daily trending) merged to reach 50+ unique titles.
+        if (Array.isArray(cfg.extraUrls) && cfg.extraUrls.length > 0) {
+            for (const extra of cfg.extraUrls) {
+                try {
+                    const more = await tryFetchUrl(extra, cfg, 2);
+                    if (more.length > 0) combined = combined.concat(more);
+                } catch (_) { /* keep primary results */ }
+            }
+        }
+        return combined;
     }
 
     /** Only resolves detail URLs whose origin matches an operator-configured chart (SSRF guard). */

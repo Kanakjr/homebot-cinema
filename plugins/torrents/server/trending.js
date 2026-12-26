@@ -18,9 +18,10 @@ const FALLBACK_FEEDS = {
 const CINEMETA_BASE = 'https://v3-cinemeta.strem.io';
 const METAHUB_POSTER = (imdbId) => `https://images.metahub.space/poster/medium/${encodeURIComponent(imdbId)}/img`;
 
-const MAX_ENRICH = 36;
-const ENRICH_CONCURRENCY = 5;
-const PRE_RESOLVE_LIMIT = 15;
+const MAX_ENRICH = 80;
+const ENRICH_CONCURRENCY = 6;
+const PRE_RESOLVE_LIMIT = 25;
+const TARGET_MIN_TITLES = 55;
 
 function titleCandidates(rawTitle) {
     const t = String(rawTitle || '').trim();
@@ -328,6 +329,9 @@ function createTrendingService({ prowlarr, charts, raw, settings, tmdb, imdbRati
     async function refreshCategory(category) {
         if (!hasCategory(category)) throw Object.assign(new Error('invalid_category'), { status: 400 });
         const cfg = settings.get();
+        const catMeta = getCategories().find((c) => c.id === category) || { type: 'movie' };
+        const isSeries = catMeta.type === 'series';
+        const isForeign = category.includes('foreign');
         let normalized = [];
 
         if (charts && charts.configured()) {
@@ -349,6 +353,26 @@ function createTrendingService({ prowlarr, charts, raw, settings, tmdb, imdbRati
             });
         }
 
+        // Supplement chart pools with high-seed Prowlarr releases when grouped titles would fall below TARGET_MIN_TITLES (55).
+        let grouped = groupByTitle(normalized, { minSeeders: cfg.minSeeders, limit: 120 });
+        if (grouped.length < TARGET_MIN_TITLES && prowlarr && prowlarr.configured()) {
+            try {
+                const cats = isSeries ? [5000, 5040, 5045] : (isForeign ? [2070, 2010, 2000] : [2000, 2040, 2045]);
+                const extraRaw = await prowlarr.search({ query: '', type: 'search', categories: cats, limit: 200, timeout: 25000 });
+                const extraNorm = extraRaw.map(normalizeResult).filter(Boolean).filter((r) => {
+                    const isAnimeCat = r.categories.some((c) => c === 5070 || c === 127720 || c === 140679);
+                    if (!isSeries && (isAnimeCat || r.parsed.episode !== null || r.parsed.season !== null)) return false;
+                    if (isForeign && !r.parsed.isForeign) return false;
+                    if (r.seeders === 100 && r.leechers === 0) return false;
+                    return isForeign ? true : (r.parsed.type === (isSeries ? 'series' : 'movie'));
+                });
+                if (extraNorm.length > 0) {
+                    normalized = normalized.concat(extraNorm);
+                    grouped = groupByTitle(normalized, { minSeeders: cfg.minSeeders, limit: 120 });
+                }
+            } catch (_) { /* keep chart results */ }
+        }
+
         if (!normalized.length) {
             const prev = readCache(category);
             if (prev.items.length) {
@@ -357,7 +381,6 @@ function createTrendingService({ prowlarr, charts, raw, settings, tmdb, imdbRati
             return { category, updatedAt: null, count: 0, items: [] };
         }
 
-        const grouped = groupByTitle(normalized, { minSeeders: cfg.minSeeders, limit: 48 });
         const enriched = await enrichGroups(grouped, { tmdb, imdbRatings, library, log });
         enriched.sort((a, b) => (Number(!!b.poster) - Number(!!a.poster)) || (b.swarmScore - a.swarmScore));
         if (charts && charts.configured()) {
