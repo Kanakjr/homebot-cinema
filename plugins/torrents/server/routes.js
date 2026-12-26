@@ -103,11 +103,20 @@ function registerTorrentsRoutes(app, { prowlarr, charts, trending, settings, aut
         } catch (e) { fail(res, e); }
     });
 
+    const CATEGORY_ALIASES = {
+        movies: 'movies_popular',
+        foreign: 'movies_foreign',
+        tv: 'tv_popular',
+    };
+
     app.get('/api/torrents/trending', ...guard, async (req, res) => {
         res.set('Cache-Control', 'private, no-store');
         try {
             const cats = trending.getCategories();
-            const requested = String(req.query.category || (cats[0] && cats[0].id) || 'movies').toLowerCase();
+            const rawCat = String(req.query.category || (cats[0] && cats[0].id) || 'movies').toLowerCase();
+            const requested = trending.hasCategory(rawCat)
+                ? rawCat
+                : (CATEGORY_ALIASES[rawCat] && trending.hasCategory(CATEGORY_ALIASES[rawCat]) ? CATEGORY_ALIASES[rawCat] : rawCat);
             if (!trending.hasCategory(requested)) return res.status(400).json({ error: 'invalid_category' });
             const active = cats.find((c) => c.id === requested);
             const cached = trending.readCache(requested);
