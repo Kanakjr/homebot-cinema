@@ -139,6 +139,7 @@ const TorrentsPage = () => {
     const [sort, setSort] = React.useState('seeders');
     const [searchHideCam, setSearchHideCam] = React.useState(false);
     const [searchState, setSearchState] = React.useState({ items: [], loading: false, error: null, ran: false });
+    const [searchProbe, setSearchProbe] = React.useState({ loading: false, health: {}, note: null });
 
     React.useEffect(() => {
         api('GET', '/api/torrents/status')
@@ -305,6 +306,7 @@ const TorrentsPage = () => {
     const runSearch = async (e) => {
         if (e) e.preventDefault();
         setSearchState((s) => ({ ...s, loading: true, error: null, ran: true }));
+        setSearchProbe({ loading: false, health: {}, note: null });
         try {
             const qs = new URLSearchParams({ q: query.trim(), category: searchCat, kind, sort, limit: '100' });
             if (resolution) qs.set('resolution', resolution);
@@ -313,6 +315,35 @@ const TorrentsPage = () => {
             setSearchState({ items: data.items || [], loading: false, error: null, ran: true });
         } catch (err) {
             setSearchState({ items: [], loading: false, error: err.message, ran: true });
+        }
+    };
+
+    const probeSearchResults = async () => {
+        const hashes = [...new Set((searchState.items || []).map((r) => r && r.infoHash).filter((h) => typeof h === 'string' && h.length === 40))].slice(0, 12);
+        if (!hashes.length) {
+            setSearchProbe({ loading: false, health: {}, note: 'No pre-resolved hashes in these results yet.' });
+            return;
+        }
+        setSearchProbe((s) => ({ ...s, loading: true, note: null }));
+        try {
+            const res = await api('POST', '/api/torrents/probe', { hashes });
+            const health = (res && res.health) || {};
+            let live = 0;
+            let slow = 0;
+            let dead = 0;
+            for (const val of Object.values(health)) {
+                const v = String((val && val.verdict) || val || '').toLowerCase();
+                if (v === 'good' || v === 'live') live++;
+                else if (v === 'slow') slow++;
+                else if (v === 'dead') dead++;
+            }
+            const parts = [];
+            if (live) parts.push(`${live} live`);
+            if (slow) parts.push(`${slow} slow`);
+            if (dead) parts.push(`${dead} dead`);
+            setSearchProbe({ loading: false, health, note: parts.length ? `Top ${hashes.length}: ${parts.join(' · ')}` : `Probed ${hashes.length}` });
+        } catch (err) {
+            setSearchProbe({ loading: false, health: {}, note: err.message });
         }
     };
 
@@ -488,7 +519,17 @@ const TorrentsPage = () => {
                                     <option value="size">Sort: Largest</option>
                                 </select>
                                 <button type="button" className={searchHideCam ? styles['chip-active'] : styles['chip']} onClick={() => setSearchHideCam((v) => !v)}>Hide CAM/TS</button>
+                                {!searchState.loading && searchState.ran && searchState.items.length > 0 ? (
+                                    <button type="button" className={styles['btn']} disabled={searchProbe.loading} onClick={probeSearchResults}>
+                                        {searchProbe.loading ? 'Probing…' : 'Probe swarm'}
+                                    </button>
+                                ) : null}
                             </div>
+                            {searchProbe.note ? (
+                                <div className={styles['bar-right']}>
+                                    <span className={styles['muted']}>{searchProbe.note}</span>
+                                </div>
+                            ) : null}
                         </div>
 
                         {searchState.error ? <div className={styles['error']}>{searchState.error}</div> : null}
@@ -501,7 +542,7 @@ const TorrentsPage = () => {
                             <div className={styles['empty']}>Enter a title above, or leave empty and hit Search to list the latest active releases.</div>
                         ) : null}
                         {!searchState.loading && searchState.ran && !searchState.error ? (
-                            <ReleasesList items={searchState.items} />
+                            <ReleasesList items={searchState.items} probeHealth={searchProbe.health} />
                         ) : null}
                     </div>
                 )}
