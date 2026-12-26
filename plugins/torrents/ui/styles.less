@@ -71,7 +71,7 @@
 }
 .pill-active { background: #fff; color: #111; border-color: #fff; }
 
-.btn, .btn-primary, .btn-queue, .btn-done {
+.btn, .btn-primary, .btn-queue, .btn-play, .btn-done {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -85,9 +85,11 @@
     font-weight: 700;
     text-decoration: none;
     cursor: pointer;
+    white-space: nowrap;
     &:disabled { opacity: 0.55; cursor: default; }
 }
 .btn-primary, .btn-queue { background: @accent; border-color: transparent; color: #fff; }
+.btn-play { background: rgba(255, 255, 255, 0.94); border-color: transparent; color: #111; &:hover:not(:disabled) { background: #fff; } }
 .btn-done { background: rgba(110, 231, 183, 0.2); border-color: rgba(110, 231, 183, 0.4); color: #6ee7b7; }
 
 .search-form { display: flex; gap: 0.65rem; margin-bottom: 0.8rem; }
@@ -197,6 +199,8 @@
 .badge-lang { background: rgba(96, 165, 250, 0.22); color: #93c5fd; }
 .badge-warn { background: rgba(248, 113, 113, 0.22); color: #fca5a5; }
 .badge-ok { background: rgba(110, 231, 183, 0.22); color: #6ee7b7; }
+.release-actions { display: flex; align-items: center; gap: 0.45rem; flex: none; }
+.meta-date { color: rgba(255, 255, 255, 0.52); font-size: 0.78rem; }
 .swarm { display: inline-flex; gap: 0.5rem; font-weight: 700; }
 .seeds { color: #6ee7b7; }
 .seeds-zero { color: #fca5a5; }

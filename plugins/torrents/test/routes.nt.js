@@ -140,3 +140,25 @@ test('title endpoint splits season packs from single episodes', async () => {
         await srv.close();
     }
 });
+
+test('resolve returns infoHash and tracker sources for direct streaming', async () => {
+    const srv = await makeServer();
+    try {
+        const hash = 'a'.repeat(40);
+        const res = await fetch(`${srv.base}/api/torrents/resolve`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                title: 'Sample Movie',
+                magnetUrl: `magnet:?xt=urn:btih:${hash}&tr=udp%3A%2F%2Ftracker.example.org%3A80`,
+            }),
+        });
+        assert.equal(res.status, 200);
+        const body = await res.json();
+        assert.equal(body.infoHash, hash);
+        assert.ok(body.sources.includes('tracker:udp://tracker.example.org:80'));
+        assert.ok(body.sources.includes(`dht:${hash}`));
+    } finally {
+        await srv.close();
+    }
+});

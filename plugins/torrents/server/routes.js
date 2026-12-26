@@ -54,6 +54,31 @@ function sanitizeReleaseOut(r) {
     };
 }
 
+function parseMagnetDetails(magnetUrl, fallbackHash = null) {
+    let infoHash = fallbackHash && /^[a-f0-9]{40}$/i.test(fallbackHash) ? fallbackHash.toLowerCase() : null;
+    const sources = [];
+    if (typeof magnetUrl === 'string' && magnetUrl.startsWith('magnet:')) {
+        const hm = magnetUrl.match(/btih:([a-f0-9]{40})/i);
+        if (hm) infoHash = hm[1].toLowerCase();
+        const seen = new Set();
+        const qIdx = magnetUrl.indexOf('?');
+        if (qIdx !== -1) {
+            const sp = new URLSearchParams(magnetUrl.slice(qIdx + 1));
+            for (const tr of sp.getAll('tr')) {
+                const clean = tr.trim();
+                if (!clean || seen.has(clean)) continue;
+                seen.add(clean);
+                sources.push(`tracker:${clean}`);
+                if (sources.length >= 20) break;
+            }
+        }
+    }
+    if (infoHash && !sources.includes(`dht:${infoHash}`)) {
+        sources.push(`dht:${infoHash}`);
+    }
+    return { infoHash, sources };
+}
+
 function registerTorrentsRoutes(app, { prowlarr, charts, trending, settings, auth, downloadsManager, db, log }) {
     const notKids = (req, res, next) => (req.profile && (req.profile.is_kid || req.profile.isKid) ? res.status(403).json({ error: 'kids_restricted' }) : next());
     const guard = auth.requireProfile ? [auth.requireProfile, notKids] : [notKids];
@@ -230,6 +255,33 @@ function registerTorrentsRoutes(app, { prowlarr, charts, trending, settings, aut
                 imdbId,
                 packs: packs.map(sanitizeReleaseOut),
                 releases: singles.map(sanitizeReleaseOut),
+            });
+        } catch (e) { fail(res, e); }
+    });
+
+    app.post('/api/torrents/resolve', ...guard, async (req, res) => {
+        res.set('Cache-Control', 'private, no-store');
+        try {
+            const b = req.body || {};
+            const title = String(b.title || 'Media').slice(0, 200);
+            let magnet = null;
+            if (typeof b.magnetUrl === 'string' && b.magnetUrl.startsWith('magnet:')) {
+                magnet = b.magnetUrl;
+            } else if (typeof b.infoHash === 'string' && /^[a-f0-9]{40}$/i.test(b.infoHash)) {
+                magnet = `magnet:?xt=urn:btih:${b.infoHash.toLowerCase()}&dn=${encodeURIComponent(title)}`;
+            } else if (typeof b.downloadUrl === 'string' && b.downloadUrl.length > 0) {
+                magnet = await prowlarr.resolveMagnet(b.downloadUrl);
+            } else if (typeof b.infoUrl === 'string' && b.infoUrl.length > 0 && charts && charts.configured()) {
+                magnet = await charts.resolveMagnetFromInfoUrl(b.infoUrl);
+            }
+            const parsed = parseMagnetDetails(magnet, b.infoHash);
+            if (!parsed.infoHash) {
+                return res.status(422).json({ error: 'no_infohash', message: 'Could not resolve a playable torrent hash for this release.' });
+            }
+            res.json({
+                magnetUrl: magnet || `magnet:?xt=urn:btih:${parsed.infoHash}&dn=${encodeURIComponent(title)}`,
+                infoHash: parsed.infoHash,
+                sources: parsed.sources,
             });
         } catch (e) { fail(res, e); }
     });
