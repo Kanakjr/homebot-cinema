@@ -27,6 +27,7 @@ a plugin off removes its routes, its UI and its background work. Core never impo
 | `ai` | AI copilot drawer (sparkle button): recommendations, server questions, staged downloads | off | `GEMINI_API_KEY` |
 | `telegram` | Household alerts (for example Sentinel queued an episode) to a Telegram chat | off | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` |
 | `gdrive` | Mounted cloud folders as extra library roots, plus a plan for moving watched files there | off | `LIBRARY_EXTRA_MOVIES_DIRS` / `LIBRARY_EXTRA_TV_DIRS` |
+| `tidy` | **Admin > Tidy up**: gives library files clear names, one folder per title, and moves junk files away; preview first, undo for 30 days | on | nothing |
 | `vault` | **Locked folder**: a private folder of videos behind its own passcode, for the admin on the owner profile (tile in Server library, thumbnails, private resume; never in history, search, stats or Now playing) | off | `VAULT_DIR` (outside `MEDIA_ROOTS`) |
 
 ## Switching plugins on and off
@@ -89,13 +90,14 @@ Pure helpers come from **`server/sdk.js`** (also available as **`ctx.sdk`**), th
 `require`. Private plugins in `data/plugins/` must use `ctx.sdk`, because no relative path reaches core from there: `chooseRelease`,
 `queueRelease`, `cleanStream`, `normalizeScope`, `scopeLabel`, `kidSafe`, `TMDB_MAX_PAGE`, `parseHistory`, `profileHistory`, `mergePlays`, `profilePlays`,
 `savedItems`, `saveItem`,
-`isInsideRoots`, `mediaRoots`. Need something else? Add it to the SDK in the same change.
+`isInsideRoots`, `mediaRoots`, `parseName`, `parseMediaPath`, `normTitle`, `isVideoFile`. Need something else? Add it to the SDK in the same change.
 
 ### Hooks (`server/plugins/hooks.js`)
 
 | Hook | Kind | Payload / return |
 |---|---|---|
 | `notify` | event | `{ source, title, text }`. Sentinel emits it; `telegram` forwards it |
+| `library.moved` | event | `[{ from, to }]`: library files were moved or renamed (`Library.moveFiles`). Update any path you store |
 | `library.roots` | provider | return `{ movie: [dir], series: [dir] }`. Extra "cold" roots; each must hold `.cinema-root` to count as online. Offline roots are never pruned, and deletes there answer 503 |
 
 Unknown hook names throw, so a typo fails fast. To add a hook, add one line to `HOOKS` plus the core call site, and list it

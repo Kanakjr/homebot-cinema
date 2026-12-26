@@ -398,6 +398,10 @@ const library = new Library({
     }
 });
 sentinelDaemon.setLibrary(library);
+library.onMoved = (moves) => {
+    downloadsManager.filesMoved(moves);
+    hooks.emit('library.moved', moves);
+};
 registerLibraryRoutes(app, {
     library,
     db: cinemaDb,
@@ -475,7 +479,7 @@ const plugins = loadPlugins({
 });
 require('./server/plugins/routes').registerPluginRoutes(app, { loader: plugins, dataFile: pluginsFile, requireAdmin: auth.requireAdmin, audit: cinemaDb.audit });
 emitAfter(downloadsManager, ['addDownload', 'actionDownload'], eventHub.emit, 'downloads');
-emitAfter(library, ['scan', 'deleteFile', 'deleteItem', 'identify'], eventHub.emit, 'library');
+emitAfter(library, ['scan', 'deleteFile', 'deleteItem', 'identify', 'moveFiles'], eventHub.emit, 'library');
 emitAfter(sentinelDaemon, ['addMonitored', 'removeMonitored', 'redownload', 'checkSeries', 'checkAllMonitored', 'markEpisodeRemoved'], eventHub.emit, 'sentinel');
 // A finished download shows up in the server library within ~20 s instead of at the next 30-minute scan.
 let rescanTimer = null;

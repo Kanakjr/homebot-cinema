@@ -10,6 +10,7 @@ const { kidSafe, MAX_PAGE } = require('./tmdb');
 const { parseHistory, profileHistory, mergePlays, profilePlays } = require('./watch_history');
 const { savedItems, saveItem } = require('./profile_library');
 const { isInsideRoots, mediaRoots } = require('./media_paths');
+const { parseName, parseMediaPath, normTitle, isVideoFile } = require('./library/parse');
 
 module.exports = {
     /** pick the best live release for a quality profile and queue it (shared with the Save button and Sentinel) */
@@ -35,4 +36,9 @@ module.exports = {
     /** file paths must stay inside the media roots */
     isInsideRoots,
     mediaRoots,
+    /** how the library reads file and folder names */
+    parseName,
+    parseMediaPath,
+    normTitle,
+    isVideoFile,
 };

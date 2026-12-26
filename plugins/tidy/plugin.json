@@ -1,0 +1,7 @@
+{
+    "id": "tidy",
+    "name": "Tidy up",
+    "description": "Admin > Tidy up: clear file names, one folder per title and junk files moved away, for videos already in the library. Preview first, undo for 30 days.",
+    "version": "1.0.0",
+    "defaultEnabled": true
+}

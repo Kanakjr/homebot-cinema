@@ -87,6 +87,9 @@ function register(ctx) {
         )`,
     ]);
     const raw = ctx.db.raw;
+    ctx.hooks.on('library.moved', (moves) => {
+        for (const m of moves) raw.prepare('UPDATE OR REPLACE offline_twins SET path = ? WHERE path = ?').run(m.to, m.from);
+    });
     raw.prepare('DELETE FROM offline_grabs WHERE at < ?').run(Date.now() - GRAB_KEEP_MS);
     const grabs = {
         get: (videoId) => { const r = raw.prepare('SELECT record_id FROM offline_grabs WHERE video_id = ?').get(videoId); return r ? r.record_id : null; },

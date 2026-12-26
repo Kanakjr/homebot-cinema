@@ -73,6 +73,20 @@ class DownloadsManager {
         }
     }
 
+    /** Library files were moved ([{ from, to }]): finished downloads keep pointing at their file. */
+    filesMoved(moves) {
+        const to = new Map(moves.map((m) => [m.from, m.to]));
+        let changed = false;
+        for (const item of Object.values(this.downloads)) {
+            const next = item && item.filePath ? to.get(item.filePath) : null;
+            if (!next) continue;
+            item.filePath = next;
+            item.downloadDir = path.dirname(next); // listDownloads() expects the file inside this folder
+            changed = true;
+        }
+        if (changed) this.saveDownloads();
+    }
+
     loadMonitored() {
         if (fs.existsSync(this.monitoredFile)) {
             try {
