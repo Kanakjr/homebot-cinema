@@ -13,6 +13,7 @@ const { isInsideRoots, mediaRoots } = require('./media_paths');
 const { parseName, parseMediaPath, normTitle, isVideoFile } = require('./library/parse');
 const quality = require('./grabber/quality');
 const { parseStreamInfo } = require('./grabber/stream_info');
+const { DEFAULT_TRACKERS } = require('./grabber/magnet');
 
 module.exports = {
     /** pick the best live release for a quality profile and queue it (shared with the Save button and Sentinel) */
@@ -47,4 +48,6 @@ module.exports = {
     evaluateQuality: quality.evaluate,
     pickBestQuality: quality.pickBest,
     parseStreamInfo,
+    /** public fallback trackers used when a magnet/infoHash carries none */
+    DEFAULT_TRACKERS,
 };

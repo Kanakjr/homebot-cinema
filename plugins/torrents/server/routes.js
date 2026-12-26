@@ -3,7 +3,33 @@
 // All routes sit behind the core login gate; search/browse/grab/resolve/probe/pack-files also enforce profile + non-kid guard.
 
 const { normalizeResult, dedupeReleases, sortReleases } = require('./grouping');
-const { pickBestQuality, evaluateQuality, parseStreamInfo } = require('../../../server/sdk');
+const { pickBestQuality, evaluateQuality, parseStreamInfo, DEFAULT_TRACKERS } = require('../../../server/sdk');
+
+const FALLBACK_TRACKERS = Array.isArray(DEFAULT_TRACKERS) ? DEFAULT_TRACKERS : [];
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+function base32ToHex(b32) {
+    const clean = String(b32 || '').toUpperCase().replace(/=+$/, '');
+    if (!/^[A-Z2-7]{32}$/.test(clean)) return null;
+    let bits = '';
+    for (const ch of clean) {
+        const idx = BASE32_ALPHABET.indexOf(ch);
+        if (idx === -1) return null;
+        bits += idx.toString(2).padStart(5, '0');
+    }
+    let hex = '';
+    for (let i = 0; i + 4 <= bits.length && hex.length < 40; i += 4) {
+        hex += parseInt(bits.slice(i, i + 4), 2).toString(16);
+    }
+    return hex.length === 40 ? hex : null;
+}
+
+function normalizeBtih(rawHash) {
+    const h = String(rawHash || '').trim();
+    if (/^[a-f0-9]{40}$/i.test(h)) return h.toLowerCase();
+    if (/^[a-z2-7]{32}$/i.test(h)) return base32ToHex(h);
+    return null;
+}
 
 const CATEGORY_MAP = {
     all: [],
@@ -63,29 +89,46 @@ function sanitizeReleaseOut(r) {
     };
 }
 
-function parseMagnetDetails(magnetUrl, fallbackHash = null) {
-    let infoHash = fallbackHash && /^[a-f0-9]{40}$/i.test(fallbackHash) ? fallbackHash.toLowerCase() : null;
+function parseMagnetDetails(magnetUrl, fallbackHash = null, defaultTrackers = FALLBACK_TRACKERS) {
+    let infoHash = normalizeBtih(fallbackHash);
     const sources = [];
+    const seen = new Set();
+    const addTracker = (raw) => {
+        const clean = String(raw || '').trim();
+        if (!clean || seen.has(clean) || sources.length >= 20) return;
+        seen.add(clean);
+        sources.push(`tracker:${clean}`);
+    };
     if (typeof magnetUrl === 'string' && magnetUrl.startsWith('magnet:')) {
-        const hm = magnetUrl.match(/btih:([a-f0-9]{40})/i);
-        if (hm) infoHash = hm[1].toLowerCase();
-        const seen = new Set();
+        const hm = magnetUrl.match(/btih:([a-z0-9]{32,40})/i);
+        if (hm) {
+            const parsedHash = normalizeBtih(hm[1]);
+            if (parsedHash) infoHash = parsedHash;
+        }
         const qIdx = magnetUrl.indexOf('?');
         if (qIdx !== -1) {
             const sp = new URLSearchParams(magnetUrl.slice(qIdx + 1));
-            for (const tr of sp.getAll('tr')) {
-                const clean = tr.trim();
-                if (!clean || seen.has(clean)) continue;
-                seen.add(clean);
-                sources.push(`tracker:${clean}`);
-                if (sources.length >= 20) break;
-            }
+            for (const tr of sp.getAll('tr')) addTracker(tr);
         }
     }
+    for (const tr of Array.isArray(defaultTrackers) ? defaultTrackers : []) addTracker(tr);
     if (infoHash && !sources.includes(`dht:${infoHash}`)) {
         sources.push(`dht:${infoHash}`);
     }
     return { infoHash, sources };
+}
+
+function withTrackersMagnet(magnetUrl, infoHash, title, sources) {
+    const trackers = (sources || []).filter((s) => typeof s === 'string' && s.startsWith('tracker:')).map((s) => s.slice(8));
+    if (typeof magnetUrl === 'string' && magnetUrl.startsWith('magnet:')) {
+        if (/[?&]tr=/i.test(magnetUrl) || !trackers.length) return magnetUrl;
+        const sep = magnetUrl.includes('?') ? '&' : '?';
+        return `${magnetUrl}${sep}${trackers.slice(0, 10).map((t) => `tr=${encodeURIComponent(t)}`).join('&')}`;
+    }
+    if (!infoHash) return magnetUrl;
+    const dn = title ? `&dn=${encodeURIComponent(title)}` : '';
+    const tr = trackers.slice(0, 10).map((t) => `&tr=${encodeURIComponent(t)}`).join('');
+    return `magnet:?xt=urn:btih:${infoHash}${dn}${tr}`;
 }
 
 function buildDownloadIndex(downloadsManager, library) {
@@ -333,6 +376,12 @@ function registerTorrentsRoutes(app, { prowlarr, charts, trending, settings, sta
                 limit: 200,
             });
             let items = dedupeReleases(rawResults.map(normalizeResult).filter(Boolean));
+            if (category === 'movies') {
+                items = items.filter((r) => {
+                    const isAnimeCat = r.categories.some((c) => c === 5070 || c === 127720 || c === 140679);
+                    return !isAnimeCat && r.parsed.episode === null && r.parsed.season === null;
+                });
+            }
             if (minSeeders > 0) items = items.filter((r) => r.seeders >= minSeeders);
             if (hideCam) items = items.filter((r) => !r.parsed.isCam);
             if (kind === 'movie' || kind === 'episode' || kind === 'pack') {
@@ -446,9 +495,11 @@ function registerTorrentsRoutes(app, { prowlarr, charts, trending, settings, sta
 
     app.post('/api/torrents/resolve', ...guard, async (req, res) => {
         res.set('Cache-Control', 'private, no-store');
+        const t0 = Date.now();
         try {
             const b = req.body || {};
             const title = String(b.title || 'Media').slice(0, 200);
+            const indexer = b.indexer ? String(b.indexer).slice(0, 40) : 'unknown';
             const magnet = await resolveReleaseMagnet({
                 title,
                 magnetUrl: b.magnetUrl,
@@ -458,10 +509,13 @@ function registerTorrentsRoutes(app, { prowlarr, charts, trending, settings, sta
             });
             const parsed = parseMagnetDetails(magnet, b.infoHash);
             if (!parsed.infoHash) {
+                if (log && log.warn) log.warn(`[torrents] resolve failed (no_infohash) indexer=${indexer} ms=${Date.now() - t0}`);
                 return res.status(422).json({ error: 'no_infohash', message: 'Could not resolve a playable torrent hash for this release.' });
             }
+            const trackerCount = parsed.sources.filter((s) => s.startsWith('tracker:')).length;
+            if (log && log.info) log.info(`[torrents] resolve ok indexer=${indexer} hash=${parsed.infoHash.slice(0, 8)} trackers=${trackerCount} ms=${Date.now() - t0}`);
             res.json({
-                magnetUrl: magnet || `magnet:?xt=urn:btih:${parsed.infoHash}&dn=${encodeURIComponent(title)}`,
+                magnetUrl: withTrackersMagnet(magnet, parsed.infoHash, title, parsed.sources),
                 infoHash: parsed.infoHash,
                 sources: parsed.sources,
             });
@@ -498,14 +552,16 @@ function registerTorrentsRoutes(app, { prowlarr, charts, trending, settings, sta
                 }
             }
 
-            const magnet = await resolveReleaseMagnet({
+            const resolvedMag = await resolveReleaseMagnet({
                 title: String(b.title || title),
                 magnetUrl: b.magnetUrl,
                 infoHash: b.infoHash,
                 downloadUrl: b.downloadUrl,
                 infoUrl: b.infoUrl,
             });
-            if (!magnet) return res.status(422).json({ error: 'no_magnet', message: 'Release has no magnet link or torrent URL.' });
+            if (!resolvedMag) return res.status(422).json({ error: 'no_magnet', message: 'Release has no magnet link or torrent URL.' });
+            const parsedMag = parseMagnetDetails(resolvedMag, b.infoHash);
+            const magnet = withTrackersMagnet(resolvedMag, parsedMag.infoHash, String(b.title || title), parsedMag.sources);
 
             const record = await downloadsManager.addDownload({
                 magnet,

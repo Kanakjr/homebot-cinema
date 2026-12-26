@@ -2,9 +2,98 @@
 // Lightweight client for Prowlarr v1 REST API.
 // Uses global fetch (Node 20+) with strict timeouts and never logs the API key.
 
-const DEFAULT_TIMEOUT_MS = 40000;
+const crypto = require('crypto');
 
-function createProwlarrClient({ url, apiKey, fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+const DEFAULT_TIMEOUT_MS = 40000;
+const MAX_REDIRECT_HOPS = 3;
+const MAX_TORRENT_BYTES = 5 * 1024 * 1024;
+
+function decodeBencodeAt(buf, pos, capture = null) {
+    if (pos >= buf.length) return null;
+    const ch = buf[pos];
+    if (ch === 0x69) { // i<num>e
+        const end = buf.indexOf(0x65, pos + 1);
+        if (end === -1) return null;
+        return { value: Number(buf.subarray(pos + 1, end).toString('ascii')), next: end + 1 };
+    }
+    if (ch >= 0x30 && ch <= 0x39) { // <len>:<bytes>
+        const colon = buf.indexOf(0x3a, pos);
+        if (colon === -1) return null;
+        const len = parseInt(buf.subarray(pos, colon).toString('ascii'), 10);
+        if (!Number.isFinite(len) || len < 0) return null;
+        const start = colon + 1;
+        const end = start + len;
+        if (end > buf.length) return null;
+        return { value: buf.subarray(start, end), next: end };
+    }
+    if (ch === 0x6c) { // l<items>e
+        const items = [];
+        let cur = pos + 1;
+        while (cur < buf.length && buf[cur] !== 0x65) {
+            const entry = decodeBencodeAt(buf, cur, null);
+            if (!entry) return null;
+            items.push(entry.value);
+            cur = entry.next;
+        }
+        if (cur >= buf.length) return null;
+        return { value: items, next: cur + 1 };
+    }
+    if (ch === 0x64) { // d<key><val>...e
+        const dict = {};
+        let cur = pos + 1;
+        while (cur < buf.length && buf[cur] !== 0x65) {
+            const k = decodeBencodeAt(buf, cur, null);
+            if (!k || !Buffer.isBuffer(k.value)) return null;
+            const key = k.value.toString('utf8');
+            const valStart = k.next;
+            const v = decodeBencodeAt(buf, valStart, null);
+            if (!v) return null;
+            if (capture && key === 'info') {
+                capture.infoStart = valStart;
+                capture.infoEnd = v.next;
+            }
+            dict[key] = v.value;
+            cur = v.next;
+        }
+        if (cur >= buf.length) return null;
+        return { value: dict, next: cur + 1 };
+    }
+    return null;
+}
+
+/** Parse raw .torrent bytes into a magnet URI using SHA-1 of the exact bencoded info dictionary. */
+function torrentBytesToMagnet(buf) {
+    if (!Buffer.isBuffer(buf) || buf.length < 2 || buf.length > MAX_TORRENT_BYTES || buf[0] !== 0x64) return null;
+    const capture = { infoStart: -1, infoEnd: -1 };
+    const root = decodeBencodeAt(buf, 0, capture);
+    if (!root || typeof root.value !== 'object' || capture.infoStart < 0 || capture.infoEnd <= capture.infoStart) return null;
+    const infoHash = crypto.createHash('sha1').update(buf.subarray(capture.infoStart, capture.infoEnd)).digest('hex');
+    const info = root.value.info && typeof root.value.info === 'object' ? root.value.info : {};
+    const name = Buffer.isBuffer(info.name) ? info.name.toString('utf8') : '';
+    const trackers = new Set();
+    if (Buffer.isBuffer(root.value.announce)) {
+        const u = root.value.announce.toString('utf8').trim();
+        if (u) trackers.add(u);
+    }
+    if (Array.isArray(root.value['announce-list'])) {
+        for (const tier of root.value['announce-list']) {
+            if (!Array.isArray(tier)) continue;
+            for (const entry of tier) {
+                if (!Buffer.isBuffer(entry)) continue;
+                const u = entry.toString('utf8').trim();
+                if (u) trackers.add(u);
+                if (trackers.size >= 15) break;
+            }
+            if (trackers.size >= 15) break;
+        }
+    }
+    let mag = `magnet:?xt=urn:btih:${infoHash}`;
+    if (name) mag += `&dn=${encodeURIComponent(name)}`;
+    for (const tr of trackers) mag += `&tr=${encodeURIComponent(tr)}`;
+    return mag;
+}
+
+function createProwlarrClient({ url, apiKey, fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS, log = null }) {
     const baseUrl = String(url || '').replace(/\/+$/, '');
     const key = String(apiKey || '').trim();
 
@@ -135,35 +224,59 @@ function createProwlarrClient({ url, apiKey, fetchImpl = fetch, timeoutMs = DEFA
     }
 
     /**
-     * Resolve a Prowlarr downloadUrl (which typically redirects to a magnet: URI) into a magnet link.
+     * Resolve a Prowlarr downloadUrl (redirecting to a magnet: URI or returning .torrent bytes) into a magnet link.
+     * Follows up to MAX_REDIRECT_HOPS same-origin redirects and parses raw .torrent files in memory.
      * Returns the magnet string if found, or the original downloadUrl as fallback.
      */
     async function resolveMagnet(downloadUrl) {
         if (!downloadUrl) return null;
         if (String(downloadUrl).startsWith('magnet:')) return downloadUrl;
         // Only follow Prowlarr proxy download links that point to our own configured baseUrl.
-        let target;
+        let current;
         try {
-            target = new URL(downloadUrl);
+            current = new URL(downloadUrl);
         } catch (_) {
             return null;
         }
         const own = new URL(baseUrl);
-        if (target.origin !== own.origin) return downloadUrl;
+        if (current.origin !== own.origin) return downloadUrl;
 
         const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 12000);
+        const timer = setTimeout(() => ctrl.abort(), 15000);
         try {
-            const res = await fetchImpl(target.toString(), {
-                method: 'GET',
-                redirect: 'manual',
-                signal: ctrl.signal,
-                headers: { 'X-Api-Key': key },
-            });
-            const loc = res.headers && typeof res.headers.get === 'function' ? res.headers.get('location') : null;
-            if (loc && loc.startsWith('magnet:')) return loc;
+            for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
+                const res = await fetchImpl(current.toString(), {
+                    method: 'GET',
+                    redirect: 'manual',
+                    signal: ctrl.signal,
+                    headers: { 'X-Api-Key': key },
+                });
+                const loc = res.headers && typeof res.headers.get === 'function' ? res.headers.get('location') : null;
+                if (loc) {
+                    if (loc.startsWith('magnet:')) return loc;
+                    let nextUrl;
+                    try { nextUrl = new URL(loc, current); } catch (_) { break; }
+                    if (nextUrl.origin === own.origin && hop < MAX_REDIRECT_HOPS) {
+                        current = nextUrl;
+                        continue;
+                    }
+                    break;
+                }
+                const ct = res.headers && typeof res.headers.get === 'function' ? String(res.headers.get('content-type') || '').toLowerCase() : '';
+                if (res.ok && typeof res.arrayBuffer === 'function') {
+                    const buf = Buffer.from(await res.arrayBuffer());
+                    if (ct.includes('bittorrent') || ct.includes('octet-stream') || (buf.length > 0 && buf[0] === 0x64)) {
+                        const mag = torrentBytesToMagnet(buf);
+                        if (mag) return mag;
+                    }
+                } else if (log && log.warn) {
+                    log.warn(`[torrents] resolveMagnet HTTP ${res.status || 'err'} (${ct || 'no-ct'})`);
+                }
+                break;
+            }
             return downloadUrl;
-        } catch (_) {
+        } catch (e) {
+            if (log && log.warn) log.warn('[torrents] resolveMagnet failed:', e.name === 'AbortError' ? 'timeout' : e.message);
             return downloadUrl;
         } finally {
             clearTimeout(timer);
@@ -173,4 +286,4 @@ function createProwlarrClient({ url, apiKey, fetchImpl = fetch, timeoutMs = DEFA
     return { configured, status, search, fastIndexerIds, resolveMagnet, baseUrl };
 }
 
-module.exports = { createProwlarrClient };
+module.exports = { createProwlarrClient, torrentBytesToMagnet };

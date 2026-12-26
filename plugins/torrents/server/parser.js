@@ -243,7 +243,8 @@ function parseRelease(rawTitle, categoryIds = []) {
     const isCamTagged = /\b(camrip|hdcam|telesync|hdts|hdtc|workprint)\b/i.test(s);
 
     let type = 'movie';
-    if (season !== null || episode !== null || catIsTv) type = 'series';
+    if (season !== null || episode !== null) type = 'series';
+    else if (catIsTv && !catIsMovie) type = 'series';
     else if (catIsMovie) type = 'movie';
 
     let kind = 'movie';

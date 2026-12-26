@@ -38,7 +38,7 @@ function register(ctx) {
 
     ctx.db.migrate(MIGRATIONS);
 
-    const prowlarr = createProwlarrClient({ url, apiKey });
+    const prowlarr = createProwlarrClient({ url, apiKey, log: ctx.log });
     const charts = createChartsClient({
         chartsJson: ctx.config.get('TORRENTS_CHARTS_JSON', ''),
         solverUrl: ctx.config.get('TORRENTS_SOLVER_URL', ''),

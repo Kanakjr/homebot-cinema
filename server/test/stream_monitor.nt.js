@@ -44,6 +44,7 @@ function setup(opts = {}) {
 test('classify finds the torrent behind every kind of streaming request', () => {
     const { m } = setup();
     assert.deepEqual(m.classify(`/${A}/0`), { hash: A, idx: 0, kind: 'media' });
+    assert.deepEqual(m.classify(`/${A}/-1?tr=dht%3A${A}`), { hash: A, idx: -1, kind: 'media' });
     assert.deepEqual(m.classify(`/streaming/${A.toUpperCase()}/2?tr=udp%3A%2F%2Fx`), { hash: A, idx: 2, kind: 'media' });
     assert.deepEqual(m.classify(`/${A}/1/video.mkv`), { hash: A, idx: 1, kind: 'media' });
     assert.equal(m.classify(`/${A}/0/stats.json`).kind, 'stats');

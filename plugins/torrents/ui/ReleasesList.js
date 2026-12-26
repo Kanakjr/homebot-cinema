@@ -92,6 +92,7 @@ const ReleasesList = ({ items, meta, compact = false, probeHealth = null, onQueu
                 setPackPicker({ release: r, loading: true, files: [], infoHash: null, sources: [], error: null });
                 const pack = await api('POST', '/api/torrents/pack-files', {
                     title: r.title,
+                    indexer: r.indexer,
                     magnetUrl: r.magnetUrl,
                     downloadUrl: r.downloadUrl,
                     infoUrl: r.infoUrl,
@@ -110,6 +111,7 @@ const ReleasesList = ({ items, meta, compact = false, probeHealth = null, onQueu
             }
             const resolved = await api('POST', '/api/torrents/resolve', {
                 title: r.title,
+                indexer: r.indexer,
                 magnetUrl: r.magnetUrl,
                 downloadUrl: r.downloadUrl,
                 infoUrl: r.infoUrl,
@@ -236,17 +238,22 @@ const ReleasesList = ({ items, meta, compact = false, probeHealth = null, onQueu
                                         key={f.fileIdx}
                                         type="button"
                                         className={styles['pack-file-row']}
-                                        onClick={() => {
+                                        onClick={async () => {
                                             const p = packPicker;
+                                            const pKey = p.release.guid || p.release.infoHash || p.release.title;
                                             setPackPicker(null);
-                                            launchStream({
-                                                r: p.release,
-                                                infoHash: p.infoHash,
-                                                sources: p.sources,
-                                                fileIdx: f.fileIdx,
-                                                overrideSeason: f.season,
-                                                overrideEpisode: f.episode,
-                                            });
+                                            try {
+                                                await launchStream({
+                                                    r: p.release,
+                                                    infoHash: p.infoHash,
+                                                    sources: p.sources,
+                                                    fileIdx: f.fileIdx,
+                                                    overrideSeason: f.season,
+                                                    overrideEpisode: f.episode,
+                                                });
+                                            } catch (err) {
+                                                setStatusMap((m) => ({ ...m, [pKey]: { state: 'error', msg: err.message } }));
+                                            }
                                         }}
                                     >
                                         <span className={styles['badge-pack']}>{f.label}</span>

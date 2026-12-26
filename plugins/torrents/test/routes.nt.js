@@ -5,9 +5,12 @@ const express = require('express');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const { openDb } = require('../../../server/db');
 const { fakeCtx } = require('../../../server/plugins/testing');
 const { register } = require('../server');
+const { createProwlarrClient, torrentBytesToMagnet } = require('../server/prowlarr');
+const { parseMagnetDetails } = require('../server/routes');
 
 async function makeServer({ env = {}, isKid = false, isAdmin = true } = {}) {
     const app = express();
@@ -231,6 +234,84 @@ test('grab blocks oversized download when disk guard triggers unless force=true'
             }),
         });
         assert.equal(forced.status, 200);
+    } finally {
+        await srv.close();
+    }
+});
+
+test('torrentBytesToMagnet and resolveMagnet handle raw .torrent files and same-origin redirects', async () => {
+    const bstr = (s) => `${Buffer.byteLength(s)}:${s}`;
+    const infoDict = `d${bstr('name')}${bstr('Sample.Movie.2026.mkv')}${bstr('piece length')}i16384e${bstr('pieces')}20:0123456789abcdefghije`;
+    const expectedHash = crypto.createHash('sha1').update(Buffer.from(infoDict, 'latin1')).digest('hex');
+    const announce = 'http://tracker.example.org/announce';
+    const backup = 'udp://backup.example.org:6969/announce';
+    const torrentBuf = Buffer.from(
+        `d${bstr('announce')}${bstr(announce)}${bstr('announce-list')}ll${bstr(backup)}ee${bstr('info')}${infoDict}e`,
+        'latin1'
+    );
+
+    const parsedMag = torrentBytesToMagnet(torrentBuf);
+    assert.ok(parsedMag && parsedMag.includes(`urn:btih:${expectedHash}`));
+    assert.ok(parsedMag.includes(encodeURIComponent(announce)));
+    assert.ok(parsedMag.includes(encodeURIComponent(backup)));
+
+    const client = createProwlarrClient({
+        url: 'http://prowlarr:9696',
+        apiKey: 'secret',
+        fetchImpl: async (u) => {
+            if (u.endsWith('/torrent')) {
+                return {
+                    ok: true,
+                    status: 200,
+                    headers: { get: (k) => (k.toLowerCase() === 'content-type' ? 'application/x-bittorrent' : null) },
+                    arrayBuffer: async () => torrentBuf,
+                };
+            }
+            if (u.endsWith('/hop1')) {
+                return { ok: false, status: 302, headers: { get: (k) => (k.toLowerCase() === 'location' ? '/hop2' : null) } };
+            }
+            return { ok: false, status: 301, headers: { get: (k) => (k.toLowerCase() === 'location' ? `magnet:?xt=urn:btih:${expectedHash}` : null) } };
+        },
+    });
+
+    const fromFile = await client.resolveMagnet('http://prowlarr:9696/torrent');
+    assert.ok(fromFile.includes(`urn:btih:${expectedHash}`));
+    const fromRedirect = await client.resolveMagnet('http://prowlarr:9696/hop1');
+    assert.equal(fromRedirect, `magnet:?xt=urn:btih:${expectedHash}`);
+});
+
+test('parseMagnetDetails appends default trackers and decodes base32 btih hashes', () => {
+    const hash = 'd'.repeat(40);
+    const bare = parseMagnetDetails(`magnet:?xt=urn:btih:${hash}`);
+    assert.equal(bare.infoHash, hash);
+    assert.ok(bare.sources.some((s) => s.startsWith('tracker:udp://')), 'must append fallback public trackers');
+    assert.ok(bare.sources.includes(`dht:${hash}`));
+
+    // All-zero 20-byte SHA-1 in base32 is 32 'A' characters
+    const b32 = parseMagnetDetails(`magnet:?xt=urn:btih:${'A'.repeat(32)}`);
+    assert.equal(b32.infoHash, '0'.repeat(40));
+    assert.ok(b32.sources.some((s) => s.startsWith('tracker:udp://')));
+});
+
+test('resolve endpoint attaches fallback trackers for infoHash-only results and movie search hides anime/episodes', async () => {
+    const srv = await makeServer();
+    try {
+        const hash = 'e'.repeat(40);
+        const res = await fetch(`${srv.base}/api/torrents/resolve`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title: 'Hash Only Release', indexer: 'IndexerA', infoHash: hash }),
+        });
+        assert.equal(res.status, 200);
+        const body = await res.json();
+        assert.equal(body.infoHash, hash);
+        assert.ok(body.magnetUrl.includes('&tr='), 'returned magnetUrl must carry trackers');
+        assert.ok(body.sources.some((s) => s.startsWith('tracker:udp://')));
+
+        const moviesRes = await fetch(`${srv.base}/api/torrents/search?q=Example&category=movies`);
+        assert.equal(moviesRes.status, 200);
+        const moviesBody = await moviesRes.json();
+        assert.equal(moviesBody.items.length, 0, 'season packs and episodes must be excluded from Movies search');
     } finally {
         await srv.close();
     }

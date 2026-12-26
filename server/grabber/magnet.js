@@ -26,4 +26,4 @@ function buildMagnet(stream, displayName = '') {
     return `magnet:?xt=urn:btih:${s.infoHash.toLowerCase()}${displayName ? `&dn=${encodeURIComponent(displayName)}` : ''}${tr}`;
 }
 
-module.exports = { buildMagnet };
+module.exports = { buildMagnet, DEFAULT_TRACKERS: TRACKERS };

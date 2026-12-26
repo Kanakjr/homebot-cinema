@@ -70,7 +70,7 @@ const DEFAULT_TRACKERS = (process.env.DEFAULT_TRACKERS ||
 const WARM_TTL_MS = 30 * 60 * 1000;
 const WARM_TIMEOUT_MS = 10000;
 const warmedTorrents = new Map(); // infoHash -> { at, promise }
-const TORRENT_PATH_RE = /^\/(?:streaming\/)?([0-9a-fA-F]{40})\/(\d+)(?:[/?]|$)/;
+const TORRENT_PATH_RE = /^\/(?:streaming\/)?([0-9a-fA-F]{40})\/(-1|\d+)(?:[/?]|$)/;
 
 // Same as the official client's `create` call: starts the engine and searches DHT + trackers.
 function warmTorrent(infoHash, extraTrackers) {

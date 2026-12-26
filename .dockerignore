@@ -8,3 +8,9 @@ build
 .claude
 *.log
 desktop
+ipad
+android
+_site
+site
+research
+tests

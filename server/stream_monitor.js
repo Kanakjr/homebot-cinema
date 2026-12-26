@@ -56,7 +56,7 @@ function createStreamMonitor({
             const hash = m[1].toLowerCase();
             const rest = m[2] || '';
             if (/^(\d+\/)?stats\.json$/.test(rest)) return { hash, idx: null, kind: 'stats' };
-            const media = /^(\d+)(?:\/|$)/.exec(rest);
+            const media = /^(-1|\d+)(?:\/|$)/.exec(rest);
             if (media) return { hash, idx: Number(media[1]), kind: 'media' };
             return { hash, idx: null, kind: 'other' };
         }

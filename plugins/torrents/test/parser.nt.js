@@ -63,3 +63,12 @@ test('flags CAM/TS releases even when 1080p is prefixed', () => {
     assert.equal(parseRelease('Sample.Film.2026.720p.HDCAM.AAC', [2000]).isCam, true);
     assert.equal(parseRelease('Sample.Film.2026.1080p.WEB-DL.x264', [2000]).isCam, false);
 });
+
+test('keeps movie classification when an indexer tags both movie and TV categories', () => {
+    const r = parseRelease('Sample.Film.Part.Two.2024.1080p.BluRay.x265', [5000, 2000, 2040]);
+    assert.equal(r.type, 'movie');
+    assert.equal(r.kind, 'movie');
+    const ep = parseRelease('Sample.Show.S01E02.1080p.WEB-DL.x265', [5000, 2000]);
+    assert.equal(ep.type, 'series');
+    assert.equal(ep.kind, 'episode');
+});
