@@ -138,13 +138,21 @@ class DownloadsManager {
     }
 
     // Add a new download task
-    async addDownload({ magnet, mediaId, imdbId, title, showTitle, type = 'movie', season, episode, poster, year }) {
+    async addDownload({ magnet, mediaId, imdbId, tmdbId, title, showTitle, type = 'movie', season, episode, poster, year, downloadDir: requestedDir, isPack, sourceIndexer }) {
         if (!magnet) {
             throw new Error('Magnet or torrent URL is required');
         }
 
         let downloadDir = '/downloads/complete';
-        if (type === 'movie' && fs.existsSync(this.moviesDir)) {
+        if (requestedDir && typeof requestedDir === 'string' && requestedDir.startsWith('/')) {
+            const normDir = path.posix.normalize(requestedDir).replace(/\/+$/, '');
+            try {
+                fs.mkdirSync(normDir, { recursive: true });
+            } catch (_) {}
+            if (isInsideRoots(normDir)) {
+                downloadDir = normDir;
+            }
+        } else if (type === 'movie' && fs.existsSync(this.moviesDir)) {
             downloadDir = this.moviesDir;
         } else if (type === 'series' && fs.existsSync(this.tvDir)) {
             // one folder per show: <tvDir>/<Show>/Season NN (not one folder per episode)
@@ -175,12 +183,16 @@ class DownloadsManager {
             id: recordId,
             torrentId,
             hashString,
-            mediaId: mediaId || (type === 'series' ? `${imdbId}:${season}:${episode}` : imdbId),
+            mediaId: mediaId || (type === 'series' && season != null && episode != null ? `${imdbId}:${season}:${episode}` : imdbId),
             imdbId: imdbId || null,
+            tmdbId: tmdbId || null,
             title: title || tResult.name || 'Unknown Media',
+            showTitle: showTitle || null,
             type,
             season: season != null ? Number(season) : null,
             episode: episode != null ? Number(episode) : null,
+            isPack: Boolean(isPack),
+            sourceIndexer: sourceIndexer || null,
             poster: poster || null,
             year: year || null,
             downloadDir,

@@ -28,6 +28,7 @@ a plugin off removes its routes, its UI and its background work. Core never impo
 | `telegram` | Household alerts (for example Sentinel queued an episode) to a Telegram chat | off | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` |
 | `gdrive` | Mounted cloud folders as extra library roots, plus a plan for moving watched files there | off | `LIBRARY_EXTRA_MOVIES_DIRS` / `LIBRARY_EXTRA_TV_DIRS` |
 | `vault` | **Locked folder**: a private folder of videos behind its own passcode, for the admin on the owner profile (tile in Server library, thumbnails, private resume; never in history, search, stats or Now playing) | off | `VAULT_DIR` (outside `MEDIA_ROOTS`) |
+| `torrents` | **Torrents & Packs**: multi-indexer search, full season packs, and swarm-ranked Popular/Trending charts (movies, foreign, TV) via Prowlarr, staging downloads cleanly with full metadata | off | `PROWLARR_URL`, `PROWLARR_API_KEY` |
 
 ## Switching plugins on and off
 
