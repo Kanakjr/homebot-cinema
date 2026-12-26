@@ -16,10 +16,16 @@ describe('torrents plugin UI registration', () => {
 });
 
 describe('torrents UI helpers', () => {
-    it('formats ISO and chart upload dates cleanly', () => {
+    it('formats ISO and chart upload dates with year on older years and age', () => {
         const now = Date.parse('2026-12-27T00:00:00Z');
-        expect(helpers.formatUploadDate('2026-12-25T00:00:00Z', now)).toBe('2d ago');
-        expect(helpers.formatUploadDate('8pm Dec. 23rd', now)).toBe('Dec 23rd');
+        expect(helpers.formatUploadDate('2026-12-25T00:00:00Z', now)).toBe('Dec 25 (2d ago)');
+        expect(helpers.formatUploadDate('2026-06-26T12:23:00Z', now)).toBe('Jun 26 (183d ago)');
+        expect(helpers.formatUploadDate('2025-11-01T00:00:00Z', now)).toBe('Nov 1, 2025 (1y ago)');
+        expect(helpers.formatUploadDate('2025-04-08T02:27:40Z', now)).toBe('Apr 8, 2025 (1y ago)');
+        expect(helpers.formatUploadDate('2022-04-09T08:50:12Z', now)).toBe('Apr 9, 2022 (4y ago)');
+        expect(helpers.formatUploadDate('8pm Dec. 23rd', now)).toBe('Dec 23 (4d ago)');
+        expect(helpers.formatUploadDate('Nov. 28th \'26', now)).toBe('Nov 28 (29d ago)');
+        expect(helpers.formatUploadDate('Dec. 30th', now)).toBe('Dec 30, 2025 (362d ago)');
     });
 
     it('groups releases by tier cleanly', () => {

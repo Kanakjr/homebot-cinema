@@ -1,25 +1,53 @@
 // Copyright (C) 2017-2026 HomeBot Cinema
 // Pure UI helpers for formatting upload dates, grouping releases into quality tiers, and filtering chart cards.
 
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const parseUploadTimestamp = (raw, nowMs) => {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+        const ts = Date.parse(s);
+        return Number.isFinite(ts) ? ts : null;
+    }
+    // Chart-scraped strings like "8pm Dec. 23rd" or "Nov. 28th '26"
+    const cleaned = s
+        .replace(/^\d{1,2}(:\d{2})?\s*(am|pm)\s+/i, '')
+        .replace(/\./g, '')
+        .replace(/(\d)(st|nd|rd|th)\b/gi, '$1')
+        .trim();
+    const m = /^([A-Za-z]{3,9})\s+(\d{1,2})(?:[,\s]+(?:'(\d{2})|(\d{4})))?$/.exec(cleaned);
+    if (!m) return null;
+    const nowDate = new Date(nowMs);
+    const hasYear = Boolean(m[3] || m[4]);
+    const year = m[4] ? Number(m[4]) : (m[3] ? 2000 + Number(m[3]) : nowDate.getUTCFullYear());
+    let ts = Date.parse(`${m[1]} ${m[2]}, ${year} UTC`);
+    if (!Number.isFinite(ts)) return null;
+    // If no year was included and the date is more than 2 days ahead, it belongs to the previous year.
+    if (!hasYear && ts - nowMs > 2 * 86400000) {
+        ts = Date.parse(`${m[1]} ${m[2]}, ${year - 1} UTC`);
+    }
+    return Number.isFinite(ts) ? ts : null;
+};
+
 const formatUploadDate = (raw, nowMs = Date.now()) => {
     if (!raw) return null;
     const s = String(raw).trim();
     if (!s) return null;
-    if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
-        const ts = Date.parse(s);
-        if (Number.isFinite(ts)) {
-            const diffHours = Math.round((nowMs - ts) / 3600000);
-            if (diffHours < 1) return 'just now';
-            if (diffHours < 24) return `${diffHours}h ago`;
-            const days = Math.round(diffHours / 24);
-            if (days === 1) return '1d ago';
-            if (days < 14) return `${days}d ago`;
-            try {
-                return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: days > 300 ? 'numeric' : undefined });
-            } catch (_) {
-                return s.slice(0, 10);
-            }
-        }
+    const ts = parseUploadTimestamp(s, nowMs);
+    if (ts !== null) {
+        const d = new Date(ts);
+        const nowYear = new Date(nowMs).getUTCFullYear();
+        const year = d.getUTCFullYear();
+        const dateLabel = `${SHORT_MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}${year !== nowYear ? `, ${year}` : ''}`;
+        const diffMs = Math.max(0, nowMs - ts);
+        const diffHours = Math.floor(diffMs / 3600000);
+        if (diffHours < 1) return 'just now';
+        if (diffHours < 24) return `${diffHours}h ago`;
+        const days = Math.floor(diffMs / 86400000);
+        if (days < 365) return `${dateLabel} (${days}d ago)`;
+        const years = Math.floor(days / 365);
+        return `${dateLabel} (${years}y ago)`;
     }
     return s.replace(/^\d{1,2}(:\d{2})?\s*(am|pm)\s+/i, '').replace(/\./g, '').trim();
 };
