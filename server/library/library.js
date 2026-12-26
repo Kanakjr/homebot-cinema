@@ -1,7 +1,7 @@
 'use strict';
 // Server media library: scans /Movies and /TV into SQLite, groups files into one item per movie/show
 // (never one card per episode), matches titles to IMDb via Cinemeta, and deletes safely.
-// The library is a *logical* view built from parsed names, so it never moves files on disk.
+// The library is a *logical* view built from parsed names: scanning never moves files on disk. moveFiles() does, only when asked.
 
 const fs = require('fs');
 const path = require('path');
@@ -35,6 +35,7 @@ class Library {
         this.fetchJson = fetchJson;
         this.minBytes = minBytes;
         this.now = now;
+        this.onMoved = null; // called with [{ from, to }] after moveFiles
         this.scanning = false;
         this.status = { running: false, startedAt: null, finishedAt: null, files: 0, items: 0, matched: 0, unmatched: 0, error: null, offlineRoots: [], walkErrors: 0 };
         this.folderScans = new Map(); // root path -> { running, startedAt, finishedAt, files, error, offline } of its last scan
@@ -545,6 +546,125 @@ class Library {
     filePath(fileId) {
         const row = this.raw.prepare('SELECT path FROM media_files WHERE id = ?').get(fileId);
         return row ? row.path : null;
+    }
+
+    // ---------- moving ----------
+    /** The library root a path belongs to (the deepest one), or null. */
+    rootOf(p) {
+        return this.rootList().filter((r) => p.startsWith(r.path + path.sep)).sort((a, b) => b.path.length - a.path.length)[0] || null;
+    }
+
+    /**
+     * Moves files on disk and keeps their library rows (ids, matches) pointing at them: all of `moves` ([{ from, to }], absolute)
+     * or none. Nothing is ever overwritten, a file stays under its own root, and a video must read as the same season and
+     * episode under its new name. Folders left empty are removed. Synchronous, so no scan can run in the middle.
+     */
+    moveFiles(moves) {
+        if (this.scanning) throw fail('scan_running', 409);
+        for (const m of moves) {
+            const root = this.rootOf(m.from);
+            if (!root || root.kind === 'cold' || path.resolve(m.from) !== m.from || path.resolve(m.to) !== m.to) throw fail('path_outside_library', 403);
+            if ((this.rootOf(m.to) || {}).path !== root.path) throw fail('path_outside_library', 403);
+            // through links too: the file, and the nearest existing folder of the target
+            let dir = path.dirname(m.to);
+            while (!fs.existsSync(dir)) dir = path.dirname(dir);
+            const real = [fs.realpathSync(root.path)];
+            if (!isInsideRoots(m.from, real) || !isInsideRoots(dir, real)) throw fail('path_outside_library', 403);
+        }
+        const done = [];
+        const undo = () => {
+            for (const m of done.slice().reverse()) {
+                try {
+                    fs.mkdirSync(path.dirname(m.from), { recursive: true });
+                    fs.renameSync(m.to, m.from);
+                } catch (e) {
+                    console.error(`[Library] could not move back "${m.to}": ${e.message}`);
+                }
+            }
+            this.removeEmptyDirs(done.map((m) => m.to));
+        };
+        this.raw.exec('BEGIN IMMEDIATE');
+        try {
+            for (const m of moves) {
+                const src = fs.lstatSync(m.from);
+                if (!src.isFile()) throw fail('not_a_file', 400);
+                const dst = fs.lstatSync(m.to, { throwIfNoEntry: false });
+                // the same file under another spelling (a change of case only) is not an overwrite
+                if (dst && !(dst.ino === src.ino && dst.dev === src.dev && m.from.toLowerCase() === m.to.toLowerCase())) throw fail('target_exists', 409);
+                fs.mkdirSync(path.dirname(m.to), { recursive: true });
+                fs.renameSync(m.from, m.to);
+                done.push(m);
+            }
+            this.repathRows(moves);
+            this.raw.exec('COMMIT');
+        } catch (e) {
+            this.raw.exec('ROLLBACK');
+            undo();
+            throw e;
+        }
+        this.removeEmptyDirs(moves.map((m) => m.from));
+        if (this.onMoved) {
+            try {
+                this.onMoved(moves);
+            } catch (e) {
+                console.error('[Library] after-move update failed:', e.message);
+            }
+        }
+        return moves.length;
+    }
+
+    // Rows follow their files. Scans find a title by `norm` (the name as parsed), so the item takes the norm of the new name.
+    repathRows(moves) {
+        const raw = this.raw;
+        const owners = new Map(); // `${old item id}|${new norm}` -> item id
+        for (const m of moves) {
+            raw.prepare('DELETE FROM media_codec_info WHERE path = ?').run(m.to);
+            raw.prepare('UPDATE media_codec_info SET path = ? WHERE path = ?').run(m.to, m.from);
+            const row = raw.prepare('SELECT * FROM media_files WHERE path = ?').get(m.from);
+            if (!row) continue;
+            const root = this.rootOf(m.to);
+            const p = parseMediaPath(path.relative(root.path, m.to).split(path.sep).join('/'), root.type);
+            const norm = normTitle(p.title);
+            if (!norm || p.season !== row.season || p.episode !== row.episode) throw fail('name_would_not_parse', 409);
+            const key = `${row.media_item_id}|${norm}`;
+            if (!owners.has(key)) owners.set(key, this.itemForNorm(row.media_item_id, norm, moves));
+            raw.prepare('UPDATE media_files SET path = ?, media_item_id = ? WHERE id = ?').run(m.to, owners.get(key), row.id);
+        }
+        raw.exec('DELETE FROM media_items WHERE id NOT IN (SELECT DISTINCT media_item_id FROM media_files)');
+    }
+
+    itemForNorm(id, norm, moves) {
+        const raw = this.raw;
+        const item = raw.prepare('SELECT * FROM media_items WHERE id = ?').get(id);
+        if (item.norm === norm) return id;
+        const other = raw.prepare('SELECT id, imdb_id FROM media_items WHERE type = ? AND norm = ?').get(item.type, norm);
+        if (other) {
+            if (!item.imdb_id || other.imdb_id !== item.imdb_id) throw fail('title_clash', 409);
+            return other.id;
+        }
+        const moving = new Set(moves.flatMap((m) => [m.from, m.to]));
+        const stays = raw.prepare('SELECT path FROM media_files WHERE media_item_id = ?').all(id).some((f) => !moving.has(f.path));
+        if (!stays) {
+            raw.prepare('UPDATE media_items SET norm = ? WHERE id = ?').run(norm, id);
+            return id;
+        }
+        // files that keep their old name keep the old row; the renamed ones get a copy of it, match included
+        return raw.prepare(`INSERT INTO media_items (type, imdb_id, title, year, poster, backdrop, logo, folder_path, matched, added_at, norm, match_tried_at)
+            SELECT type, imdb_id, title, year, poster, backdrop, logo, folder_path, matched, added_at, ?, match_tried_at FROM media_items WHERE id = ? RETURNING id`).get(norm, id).id;
+    }
+
+    // Removes the folders above these files that are now empty (rmdir only: a folder with anything in it stays), never a root.
+    removeEmptyDirs(files) {
+        const roots = new Set(this.allowedRoots());
+        for (const f of files) {
+            for (let dir = path.dirname(f); !roots.has(dir) && this.rootOf(dir); dir = path.dirname(dir)) {
+                try {
+                    fs.rmdirSync(dir);
+                } catch (e) {
+                    if (e.code !== 'ENOENT') break;
+                }
+            }
+        }
     }
 
     // ---------- deleting ----------

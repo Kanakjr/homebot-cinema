@@ -6,6 +6,7 @@
 const HOOKS = {
     // events: emit(name, payload) -> every listener runs (errors are logged, never thrown into core)
     'notify': { kind: 'event', doc: 'Something worth telling the household happened. payload: { source, title, text }' },
+    'library.moved': { kind: 'event', doc: 'Library files were moved or renamed. payload: [{ from, to }] (absolute paths)' },
     // providers: collect(name) -> array of every provider's return value
     'library.roots': { kind: 'provider', doc: 'Extra library roots. return { movie: [dir], series: [dir] }. Each must hold the .cinema-root marker to count as online.' },
 };

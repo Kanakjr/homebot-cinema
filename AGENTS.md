@@ -29,7 +29,7 @@ Read this file instead of exploring; open only the files named here.
 | `server/sdk.js` | The only core module plugin code may require (also `ctx.sdk`) |
 | `server/auth.js`, `db.js` | Cloudflare Access JWT; SQLite (`data/cinema.db`, migrations, `audit()`, `migratePlugin`) |
 | `server/profiles.js`, `profile_routes.js` | Household profiles (max 8, PIN, avatars), `/api/sync/*` |
-| `server/library/` | Filename parsing, scan/match/delete, `scanTrusted()`, extra "cold" roots (online only with `.cinema-root`, never pruned offline) |
+| `server/library/` | Filename parsing, scan/match/delete, `scanTrusted()`, `moveFiles()` (renames that keep file ids, matches and download records), extra "cold" roots (online only with `.cinema-root`, never pruned offline) |
 | `server/profile_library.js` | The profile's library buckets: `mergeLibrary` (newest `_mtime` per title; shared by the sync route and the browser's `ssoManager.js`), `savedItems` |
 | `server/tmdb.js`, `watch_history.js` | TMDB client (key server-side, `tmdb_ids` cache, `collectionFor`); per-profile watch history |
 | `server/imdb_ratings.js` | IMDb scores (Cinemeta, table `imdb_ratings`) for cards whose lists come from TMDB; plugins use `ctx.services.imdbRatings.apply(items)` |
@@ -41,7 +41,7 @@ Read this file instead of exploring; open only the files named here.
 | `server/events.js`, `snapshots.js` | SSE hints (`/api/events`); daily DB snapshot (keeps 7) |
 | `server/proxy_rewrite.js`, `streamlinks.js` | Host rewriting for proxied URLs, HEVC→H.264 for HLS; signed stream links (`.../video.mp4/?exp&sig`, trailing slash on purpose) |
 | `server/stream_monitor.js` | Logs playback starts, slow reads and probe verdicts (`[stream]`, `[probe]`); closes streaming-server torrents with no viewer for `STREAM_IDLE_MINUTES` (default 20) |
-| `plugins/` | `ai`, `find`, `themes`, `skip`, `nowplaying`, `collections`, `similar`, `metalfx`, `controllers`, `remote`, `mdblist`, `telegram`, `gdrive`, `livesubs`, `getapp`, `vault` (Locked folder), `mcp` (AI assistants), `companion` (room lights, player Home panel) |
+| `plugins/` | `ai`, `find`, `themes`, `skip`, `nowplaying`, `collections`, `similar`, `metalfx`, `controllers`, `remote`, `mdblist`, `telegram`, `gdrive`, `livesubs`, `getapp`, `vault` (Locked folder), `tidy` (rename and organize library files), `mcp` (AI assistants), `companion` (room lights, player Home panel) |
 | `src/plugins/` | UI plugin host: registry, `slot()`, `<PluginSlot>` |
 | `src/worker/` | Core worker entry with the Stremio API fetch guard |
 | `src/common/` | `ssoManager.js` (per-profile storage; complete `DEFAULT_SETTINGS` or the core crashes), `profileManager.js`, `profileGate.js`, `serverApi.js`, `theme.js`, `useServerEvents.js`, `newOnServer.js`, `dialogs.js` (in-app confirm/prompt), `privatePlayback.js` |

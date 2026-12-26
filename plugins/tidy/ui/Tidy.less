@@ -1,0 +1,23 @@
+// Copyright (C) 2017-2026 HomeBot Cinema
+.tidy { display: flex; flex-direction: column; gap: 0.8rem; margin-top: 1rem; color: var(--primary-foreground-color); }
+.muted { opacity: 0.6; font-size: 0.9rem; }
+.actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn, .btn-main {
+    padding: 0.6rem 1.1rem; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 0.7rem; background: none;
+    color: var(--primary-foreground-color); font: inherit; font-weight: 700; cursor: pointer;
+    &:disabled { opacity: 0.5; cursor: default; }
+    &:focus-visible { outline: 2px solid var(--primary-accent-color); outline-offset: 2px; }
+}
+.btn-main { border-color: transparent; background: #fff; color: #111; }
+.note { padding: 0.7rem 1rem; border-radius: 0.8rem; background: rgba(74, 222, 128, 0.12); }
+.section { margin: 1rem 0 0; font-size: 1.2rem; font-weight: 800; }
+.card { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.9rem 1rem; border-radius: var(--border-radius); background-color: var(--overlay-color); overflow-wrap: anywhere; }
+.head { display: flex; gap: 0.9rem; align-items: flex-start; cursor: pointer; input { flex: none; appearance: auto; accent-color: var(--primary-accent-color); width: 1.2rem; height: 1.2rem; margin-top: 0.15rem; } }
+.names { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.title { font-weight: 700; }
+.card summary { display: list-item; list-style: disclosure-closed inside; cursor: pointer; font-weight: 600; }
+.files { display: flex; flex-direction: column; gap: 0.7rem; margin: 0.8rem 0 0; padding: 0; list-style: none; font-size: 0.88rem; li { display: flex; flex-direction: column; gap: 0.15rem; } }
+.new { color: #86efac; }
+.junk { color: #fca5a5; }
+.run { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.6rem; padding: 0.6rem 1rem; border-radius: var(--border-radius); background-color: var(--overlay-color); }
+.card details[open] > summary { list-style-type: disclosure-open; }
