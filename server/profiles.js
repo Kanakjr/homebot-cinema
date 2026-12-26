@@ -43,7 +43,7 @@ function createTokens(secret, now = () => Date.now()) {
 }
 
 // ---------- preset avatars ----------
-// Built in: PNG files in server/avatars (original artwork, scripts/brand/make-avatars.js). An install can supply its own set in
+// Built in: PNG files in server/avatars (see SOURCE.txt there). An install can supply its own set in
 // <data>/avatar-presets/ (gitignored, part of that install only): when that folder holds any PNG it REPLACES the built-in set.
 const PREFERRED = ['fox', 'panda', 'robot', 'owl'];
 const hasPng = (dir) => {

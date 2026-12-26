@@ -376,7 +376,7 @@ export class SmartSubtitleSelector {
 
 ### Phase 5: Player UI & Visual Verification Badge
 
-In [`src/routes/Player/`](file:///Users/kanakjr/HomeServer/Apps/cinema/src/routes/Player/):
+In [`src/routes/Player/`](../../src/routes/Player/):
 
 When `SmartSubtitleSelector` finishes evaluation:
 1. It automatically selects the winning track in the player store.
