@@ -1,5 +1,5 @@
 // Copyright (C) 2017-2026 HomeBot Cinema
-// Collapsible "Releases & Season Packs" section rendered inside title detail pages (slot metaDetailsSections).
+// Collapsible "Releases & Season Packs" section on movie/series title pages with a Season selector dropdown.
 
 const React = require('react');
 const PropTypes = require('prop-types');
@@ -12,13 +12,15 @@ const MetaReleasesSection = ({ type, id, meta }) => {
     const [loading, setLoading] = React.useState(false);
     const [error, setError] = React.useState(null);
     const [data, setData] = React.useState(null);
+    const [season, setSeason] = React.useState('all');
+    const [seasons, setSeasons] = React.useState([]);
 
     const mediaType = type === 'series' ? 'series' : 'movie';
     const title = meta && meta.name ? meta.name : '';
     const year = meta && meta.releaseInfo ? String(meta.releaseInfo).slice(0, 4) : '';
     const imdbId = typeof id === 'string' && /^tt\d+$/i.test(id) ? id : null;
 
-    const load = async () => {
+    const load = async (selSeason = season) => {
         if (!title && !imdbId) return;
         setLoading(true);
         setError(null);
@@ -27,8 +29,12 @@ const MetaReleasesSection = ({ type, id, meta }) => {
             if (title) qs.set('title', title);
             if (year && /^\d{4}$/.test(year)) qs.set('year', year);
             if (imdbId) qs.set('imdbId', imdbId);
+            if (mediaType === 'series' && selSeason && selSeason !== 'all') qs.set('season', selSeason);
             const res = await api('GET', `/api/torrents/title?${qs.toString()}`);
             setData(res);
+            if (Array.isArray(res.seasons) && res.seasons.length && selSeason === 'all') {
+                setSeasons(res.seasons);
+            }
         } catch (e) {
             setError(e.message);
         } finally {
@@ -39,7 +45,12 @@ const MetaReleasesSection = ({ type, id, meta }) => {
     const toggle = () => {
         const next = !open;
         setOpen(next);
-        if (next && !data && !loading) load();
+        if (next && !data && !loading) load('all');
+    };
+
+    const onSeasonChange = (val) => {
+        setSeason(val);
+        load(val);
     };
 
     if (type !== 'movie' && type !== 'series') return null;
@@ -55,14 +66,24 @@ const MetaReleasesSection = ({ type, id, meta }) => {
 
     return (
         <div className={styles['meta-section']}>
-            <button type="button" className={styles['meta-toggle']} onClick={toggle} aria-expanded={open}>
-                <span>{open ? '▾' : '▸'} {mediaType === 'series' ? 'Search Indexers & Season Packs' : 'Search All Indexers'}</span>
-            </button>
+            <div className={styles['meta-bar']}>
+                <button type="button" className={styles['meta-toggle']} onClick={toggle} aria-expanded={open}>
+                    <span>{open ? '▾' : '▸'} {mediaType === 'series' ? 'Search Indexers & Season Packs' : 'Search All Indexers'}</span>
+                </button>
+                {open && mediaType === 'series' && seasons.length > 0 ? (
+                    <select className={styles['select']} value={season} onChange={(e) => onSeasonChange(e.target.value)} aria-label="Filter season">
+                        <option value="all">All seasons</option>
+                        {seasons.map((s) => (
+                            <option key={s} value={String(s)}>Season {String(s).padStart(2, '0')}</option>
+                        ))}
+                    </select>
+                ) : null}
+            </div>
             {open ? (
                 <div className={styles['meta-body']}>
                     {loading ? <div className={styles['muted']}>Searching Prowlarr indexers…</div> : null}
                     {error ? <div className={styles['error']}>{error}</div> : null}
-                    {data ? (
+                    {!loading && data ? (
                         <div>
                             {data.packs && data.packs.length > 0 ? (
                                 <div className={styles['meta-group']}>

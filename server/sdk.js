@@ -11,6 +11,8 @@ const { parseHistory, profileHistory, mergePlays, profilePlays } = require('./wa
 const { savedItems, saveItem } = require('./profile_library');
 const { isInsideRoots, mediaRoots } = require('./media_paths');
 const { parseName, parseMediaPath, normTitle, isVideoFile } = require('./library/parse');
+const quality = require('./grabber/quality');
+const { parseStreamInfo } = require('./grabber/stream_info');
 
 module.exports = {
     /** pick the best live release for a quality profile and queue it (shared with the Save button and Sentinel) */
@@ -41,4 +43,8 @@ module.exports = {
     parseMediaPath,
     normTitle,
     isVideoFile,
+    /** quality-profile matching (reused by plugins/torrents for Best Match badges) */
+    evaluateQuality: quality.evaluate,
+    pickBestQuality: quality.pickBest,
+    parseStreamInfo,
 };

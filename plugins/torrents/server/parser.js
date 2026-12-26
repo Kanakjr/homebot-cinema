@@ -19,9 +19,6 @@ const SOURCE_PATTERNS = [
     ['DVD', /\b(dvdrip|dvd|dvdscr)\b/i],
 ];
 
-const CAM_RE = /\b(cam|camrip|hdcam|telesync|hdts|ts|telecine|tc|hdtc|workprint)\b/i;
-
-// Non-English language markers commonly appearing in foreign movie/series releases.
 const FOREIGN_LANGS = [
     ['Hindi', /\b(hindi|hin|bollywood)\b/i],
     ['Tamil', /\b(tamil|tam)\b/i],
@@ -240,7 +237,9 @@ function parseRelease(rawTitle, categoryIds = []) {
     }
 
     const title = cleanTitle(s.slice(0, cutAt)) || cleanTitle(s);
-    const isCam = CAM_RE.test(s) && !/\b(1080p|2160p|4k|720p)\b/i.test(s);
+    // Flag CAM/TS/TC even when an uploader prefixes "1080p" (e.g. "Movie.2026.1080p.V2.CAM.x264").
+    const isCam = /\b(cam|camrip|hdcam|telesync|hdts|telecine|hdtc|workprint)\b/i.test(s)
+        || (/\b(ts|tc)\b/i.test(s) && !/\b(blu[ -]?ray|remux|web[ -]?dl)\b/i.test(s));
     const isCamTagged = /\b(camrip|hdcam|telesync|hdts|hdtc|workprint)\b/i.test(s);
 
     let type = 'movie';

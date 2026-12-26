@@ -2,6 +2,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { openDb } = require('../../../server/db');
 const { fakeCtx } = require('../../../server/plugins/testing');
 const { register } = require('../server');
@@ -9,7 +12,8 @@ const { register } = require('../server');
 async function makeServer({ env = {}, isKid = false, isAdmin = true } = {}) {
     const app = express();
     app.use(express.json());
-    const db = openDb(':memory:');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'torrents-routes-'));
+    const db = openDb(tmp);
     const added = [];
     const origFetch = global.fetch;
 
@@ -50,6 +54,8 @@ async function makeServer({ env = {}, isKid = false, isAdmin = true } = {}) {
             tmdb: { configured: () => false },
             imdbRatings: { apply: async (items) => items },
             activity: { busy: () => false },
+            probeMany: async (hashes) => Object.fromEntries(hashes.map((h) => [h, { verdict: 'good' }])),
+            quality: { resolve: () => ({ id: 1, name: 'Balanced', config: { resolutions: { '1080p': true, '720p': true, '4K': true }, rejectCam: true } }) },
         },
     });
 
@@ -60,20 +66,30 @@ async function makeServer({ env = {}, isKid = false, isAdmin = true } = {}) {
     const base = `http://127.0.0.1:${server.address().port}`;
     const close = () => {
         global.fetch = origFetch;
-        return new Promise((resolve) => server.close(resolve));
+        return new Promise((resolve) => server.close(() => {
+            try { db.close(); } catch (_) { /* ignore */ }
+            fs.rmSync(tmp, { recursive: true, force: true });
+            resolve();
+        }));
     };
     return { base, plugin, added, close };
 }
 
 test('disables itself cleanly when PROWLARR env vars are missing', () => {
-    const db = openDb(':memory:');
-    const fake = fakeCtx({
-        id: 'torrents',
-        db,
-        env: {},
-    });
-    register(fake.ctx);
-    assert.ok(fake.disabled() && fake.disabled().includes('PROWLARR'));
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'torrents-disabled-'));
+    try {
+        const db = openDb(tmp);
+        const fake = fakeCtx({
+            id: 'torrents',
+            db,
+            env: {},
+        });
+        register(fake.ctx);
+        assert.ok(fake.disabled() && fake.disabled().includes('PROWLARR'));
+        db.close();
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
 });
 
 test('search filters season packs and grab queues to configured stagingDir with metadata', async () => {
@@ -158,6 +174,63 @@ test('resolve returns infoHash and tracker sources for direct streaming', async 
         assert.equal(body.infoHash, hash);
         assert.ok(body.sources.includes('tracker:udp://tracker.example.org:80'));
         assert.ok(body.sources.includes(`dht:${hash}`));
+    } finally {
+        await srv.close();
+    }
+});
+
+test('probe endpoint returns swarm health verdicts and staging endpoint is admin-only', async () => {
+    const srv = await makeServer();
+    try {
+        const hash = 'b'.repeat(40);
+        const pr = await fetch(`${srv.base}/api/torrents/probe`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ hashes: [hash, 'not-a-hash'] }),
+        });
+        assert.equal(pr.status, 200);
+        const prBody = await pr.json();
+        assert.equal(prBody.health[hash].verdict, 'good');
+
+        const st = await fetch(`${srv.base}/api/torrents/staging`);
+        assert.equal(st.status, 200);
+        const stBody = await st.json();
+        assert.equal(stBody.mode, 'preview');
+    } finally {
+        await srv.close();
+    }
+});
+
+test('grab blocks oversized download when disk guard triggers unless force=true', async () => {
+    const srv = await makeServer();
+    try {
+        const huge = 9e15; // 9 PB: guaranteed larger than any test disk
+        const blocked = await fetch(`${srv.base}/api/torrents/grab`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                title: 'Huge Release',
+                size: huge,
+                magnetUrl: `magnet:?xt=urn:btih:${'c'.repeat(40)}`,
+                meta: { type: 'movie', title: 'Huge' },
+            }),
+        });
+        assert.equal(blocked.status, 409);
+        const bJson = await blocked.json();
+        assert.equal(bJson.error, 'insufficient_space');
+
+        const forced = await fetch(`${srv.base}/api/torrents/grab`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                title: 'Huge Release',
+                size: huge,
+                force: true,
+                magnetUrl: `magnet:?xt=urn:btih:${'c'.repeat(40)}`,
+                meta: { type: 'movie', title: 'Huge' },
+            }),
+        });
+        assert.equal(forced.status, 200);
     } finally {
         await srv.close();
     }

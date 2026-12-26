@@ -1,5 +1,5 @@
 'use strict';
-// Generic, site-agnostic chart fetcher & HTML table parser.
+// Generic, site-agnostic chart fetcher & HTML table parser with optional persistent SQLite magnet cache.
 // Operators provide chart URLs via TORRENTS_CHARTS_JSON (gitignored data/plugins.json or .env)
 // and an optional FlareSolverr/Byparr-compatible solver endpoint via TORRENTS_SOLVER_URL.
 // Zero site names or URLs live in tracked code.
@@ -7,6 +7,7 @@
 const { parseRelease } = require('./parser');
 
 const DEFAULT_SOLVER_TIMEOUT_MS = 60000;
+const MAGNET_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
 function parseSizeBytes(raw) {
     const m = /([\d.,]+)\s*(TB|TiB|GB|GiB|MB|MiB|KB|KiB)\b/i.exec(String(raw || ''));
@@ -39,7 +40,6 @@ function parseChartHtml(html, { chartUrl, type = 'movie', foreignOnly = false, i
     const out = [];
     for (const r of rows) {
         const chunk = r[0];
-        // Pick the detail link (skip icon/category anchors that usually wrap an <i> or /sub/ link)
         const links = [...chunk.matchAll(/<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)];
         let link = null;
         for (const l of links) {
@@ -115,20 +115,63 @@ function parseChartsConfig(rawJson) {
             id: c.id.toLowerCase(),
             label: String(c.label || c.id).slice(0, 40),
             url: c.url,
+            fallbackUrl: typeof c.fallbackUrl === 'string' && /^https?:\/\//i.test(c.fallbackUrl) ? c.fallbackUrl : null,
             type: c.type === 'series' ? 'series' : 'movie',
             foreignOnly: Boolean(c.foreignOnly),
             indexerLabel: String(c.source || 'Chart').slice(0, 40),
         }));
 }
 
-function createChartsClient({ chartsJson, solverUrl = '', fetchImpl = fetch, timeoutMs = DEFAULT_SOLVER_TIMEOUT_MS }) {
+function createChartsClient({ chartsJson, solverUrl = '', raw = null, fetchImpl = fetch, timeoutMs = DEFAULT_SOLVER_TIMEOUT_MS, now = () => Date.now() }) {
     const charts = parseChartsConfig(chartsJson);
     const solver = String(solverUrl || '').trim().replace(/\/+$/, '');
-    const allowedOrigins = new Set(charts.map((c) => {
-        try { return new URL(c.url).origin; } catch (_) { return null; }
-    }).filter(Boolean));
+    const allowedOrigins = new Set();
+    for (const c of charts) {
+        for (const u of [c.url, c.fallbackUrl]) {
+            if (!u) continue;
+            try { allowedOrigins.add(new URL(u).origin); } catch (_) { /* ignore invalid */ }
+        }
+    }
+    const magnetCache = new Map();
 
     const configured = () => charts.length > 0;
+
+    function getCachedMagnet(infoUrl) {
+        if (!infoUrl) return null;
+        const key = String(infoUrl);
+        if (magnetCache.has(key)) return magnetCache.get(key);
+        if (raw) {
+            try {
+                const row = raw.prepare('SELECT magnet_url, resolved_at FROM torrents_magnets WHERE info_url = ?').get(key);
+                if (row && row.magnet_url && (now() - Number(row.resolved_at) < MAGNET_TTL_MS)) {
+                    magnetCache.set(key, row.magnet_url);
+                    return row.magnet_url;
+                }
+            } catch (_) { /* table not ready */ }
+        }
+        return null;
+    }
+
+    function cacheMagnet(infoUrl, magnet) {
+        if (!infoUrl || !magnet || !String(magnet).startsWith('magnet:')) return;
+        const key = String(infoUrl);
+        const val = String(magnet);
+        if (magnetCache.size > 1000) {
+            const firstKey = magnetCache.keys().next().value;
+            magnetCache.delete(firstKey);
+        }
+        magnetCache.set(key, val);
+        if (raw) {
+            try {
+                const hm = val.match(/btih:([a-f0-9]{40})/i);
+                const infoHash = hm ? hm[1].toLowerCase() : null;
+                raw.prepare(
+                    'INSERT INTO torrents_magnets (info_url, magnet_url, info_hash, resolved_at) VALUES (?, ?, ?, ?) '
+                    + 'ON CONFLICT(info_url) DO UPDATE SET magnet_url = excluded.magnet_url, info_hash = excluded.info_hash, resolved_at = excluded.resolved_at'
+                ).run(key, val, infoHash, now());
+            } catch (_) { /* ignore persistence errors */ }
+        }
+    }
 
     async function fetchHtml(url, { timeout = timeoutMs } = {}) {
         if (solver) {
@@ -152,36 +195,34 @@ function createChartsClient({ chartsJson, solverUrl = '', fetchImpl = fetch, tim
         return res.text();
     }
 
-    async function fetchChart(chartId) {
-        const cfg = charts.find((c) => c.id === chartId);
-        if (!cfg) throw Object.assign(new Error('invalid_category'), { status: 400 });
-        for (let attempt = 0; attempt < 2; attempt++) {
-            const html = await fetchHtml(cfg.url, { timeout: attempt === 0 ? 45000 : 60000 });
+    async function tryFetchUrl(url, cfg, attempts = 3) {
+        const timeouts = [45000, 60000, 60000];
+        for (let attempt = 0; attempt < attempts; attempt++) {
+            const html = await fetchHtml(url, { timeout: timeouts[attempt] || 60000 });
             const items = parseChartHtml(html, {
-                chartUrl: cfg.url,
+                chartUrl: url,
                 type: cfg.type,
                 foreignOnly: cfg.foreignOnly,
                 indexerLabel: cfg.indexerLabel,
             });
             if (items.length > 0) return items;
-            // Empty table usually means the anti-bot challenge page finished before redirect; retry once.
-            if (attempt === 0) await new Promise((r) => setTimeout(r, 2000));
+            if (attempt < attempts - 1) {
+                await new Promise((r) => setTimeout(r, 2500 * (attempt + 1)));
+            }
         }
         return [];
     }
 
-    const magnetCache = new Map();
-
-    const getCachedMagnet = (infoUrl) => (infoUrl ? magnetCache.get(String(infoUrl)) || null : null);
-    const cacheMagnet = (infoUrl, magnet) => {
-        if (infoUrl && magnet && String(magnet).startsWith('magnet:')) {
-            if (magnetCache.size > 500) {
-                const firstKey = magnetCache.keys().next().value;
-                magnetCache.delete(firstKey);
-            }
-            magnetCache.set(String(infoUrl), String(magnet));
+    async function fetchChart(chartId) {
+        const cfg = charts.find((c) => c.id === chartId);
+        if (!cfg) throw Object.assign(new Error('invalid_category'), { status: 400 });
+        const items = await tryFetchUrl(cfg.url, cfg, 3);
+        if (items.length > 0) return items;
+        if (cfg.fallbackUrl) {
+            return tryFetchUrl(cfg.fallbackUrl, cfg, 2);
         }
-    };
+        return [];
+    }
 
     /** Only resolves detail URLs whose origin matches an operator-configured chart (SSRF guard). */
     async function resolveMagnetFromInfoUrl(infoUrl) {

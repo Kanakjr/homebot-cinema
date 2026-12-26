@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { normalizeResult, dedupeReleases, groupByTitle, sortReleases } = require('../server/grouping');
+const { dedupeEnrichedGroups } = require('../server/trending');
 
 const HASH_A = 'a'.repeat(40);
 const HASH_B = 'b'.repeat(40);
@@ -36,4 +37,15 @@ test('sorts individual releases by seeders and size', () => {
     const r2 = normalizeResult({ title: 'B.2025.4K', seeders: 90, size: 2e9 });
     assert.equal(sortReleases([r1, r2], 'seeders')[0].title, 'B.2025.4K');
     assert.equal(sortReleases([r1, r2], 'size')[0].title, 'A.2025.1080p');
+});
+
+test('dedupeEnrichedGroups merges duplicate cards sharing the same IMDb ID', () => {
+    const merged = dedupeEnrichedGroups([
+        { key: 'a', type: 'series', title: 'Show A', displayTitle: 'Show A', imdbId: 'tt1111111', poster: 'p1', maxSeeders: 100, releaseCount: 1, releases: [{ infoHash: HASH_A, seeders: 100, leechers: 10 }] },
+        { key: 'b', type: 'series', title: 'Show A S01', displayTitle: 'Show A', imdbId: 'tt1111111', poster: 'p1', maxSeeders: 250, releaseCount: 1, hasPack: true, releases: [{ infoHash: HASH_B, seeders: 250, leechers: 30 }] },
+    ]);
+    assert.equal(merged.length, 1);
+    assert.equal(merged[0].maxSeeders, 250);
+    assert.equal(merged[0].hasPack, true);
+    assert.equal(merged[0].releaseCount, 2);
 });

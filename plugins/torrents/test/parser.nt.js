@@ -57,3 +57,9 @@ test('detects foreign language movies', () => {
     assert.equal(r.isForeign, true);
     assert.ok(r.languages.includes('Hindi'));
 });
+
+test('flags CAM/TS releases even when 1080p is prefixed', () => {
+    assert.equal(parseRelease('Sample.Film.2026.1080p.V2.CAM.x264', [2000]).isCam, true);
+    assert.equal(parseRelease('Sample.Film.2026.720p.HDCAM.AAC', [2000]).isCam, true);
+    assert.equal(parseRelease('Sample.Film.2026.1080p.WEB-DL.x264', [2000]).isCam, false);
+});

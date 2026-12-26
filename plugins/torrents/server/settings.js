@@ -6,6 +6,7 @@ const path = require('path');
 const DEFAULT_STAGING = '/downloads/cinema';
 const DEFAULT_MOVIES = '/Movies';
 const DEFAULT_TV = '/TV';
+const ORGANIZE_MODES = ['preview', 'move', 'hardlink'];
 
 function sanitizeDir(val, fallback) {
     if (val === undefined || val === null || val === '') return fallback;
@@ -24,6 +25,10 @@ function createSettingsStore({ raw, config }) {
         tvDir: sanitizeDir(config.get('LIBRARY_TV_DIR', DEFAULT_TV), DEFAULT_TV),
         refreshMinutes: Math.max(15, Math.min(1440, config.int('TORRENTS_REFRESH_MINUTES', 360))),
         minSeeders: Math.max(0, Math.min(500, config.int('TORRENTS_MIN_SEEDERS', 2))),
+        organizeMode: ORGANIZE_MODES.includes(config.get('TORRENTS_ORGANIZE_MODE', 'preview'))
+            ? config.get('TORRENTS_ORGANIZE_MODE', 'preview')
+            : 'preview',
+        minFreeGB: Math.max(0, Math.min(500, config.int('TORRENTS_MIN_FREE_GB', 2))),
     };
 
     function getRawMap() {
@@ -37,12 +42,15 @@ function createSettingsStore({ raw, config }) {
         const map = getRawMap();
         const refreshRaw = Number(map.refreshMinutes);
         const minSeedsRaw = Number(map.minSeeders);
+        const minFreeRaw = Number(map.minFreeGB);
         return {
             stagingDir: map.stagingDir || defaults.stagingDir,
             moviesDir: map.moviesDir || defaults.moviesDir,
             tvDir: map.tvDir || defaults.tvDir,
             refreshMinutes: Number.isFinite(refreshRaw) && refreshRaw >= 15 && refreshRaw <= 1440 ? refreshRaw : defaults.refreshMinutes,
             minSeeders: Number.isFinite(minSeedsRaw) && minSeedsRaw >= 0 && minSeedsRaw <= 500 ? minSeedsRaw : defaults.minSeeders,
+            organizeMode: ORGANIZE_MODES.includes(map.organizeMode) ? map.organizeMode : defaults.organizeMode,
+            minFreeGB: Number.isFinite(minFreeRaw) && minFreeRaw >= 0 && minFreeRaw <= 500 ? minFreeRaw : defaults.minFreeGB,
         };
     }
 
@@ -65,6 +73,20 @@ function createSettingsStore({ raw, config }) {
             }
             next.minSeeders = n;
         }
+        if (patch.organizeMode !== undefined) {
+            const m = String(patch.organizeMode).toLowerCase();
+            if (!ORGANIZE_MODES.includes(m)) {
+                throw Object.assign(new Error('organizeMode must be preview, move, or hardlink'), { status: 400 });
+            }
+            next.organizeMode = m;
+        }
+        if (patch.minFreeGB !== undefined) {
+            const n = Number(patch.minFreeGB);
+            if (!Number.isFinite(n) || n < 0 || n > 500) {
+                throw Object.assign(new Error('minFreeGB must be between 0 and 500'), { status: 400 });
+            }
+            next.minFreeGB = n;
+        }
         const now = new Date().toISOString();
         const stmt = raw.prepare(
             'INSERT INTO torrents_settings (key, value, updated_at) VALUES (?, ?, ?) '
@@ -76,7 +98,7 @@ function createSettingsStore({ raw, config }) {
         return next;
     }
 
-    return { get, update, defaults };
+    return { get, update, defaults, ORGANIZE_MODES };
 }
 
-module.exports = { createSettingsStore, sanitizeDir };
+module.exports = { createSettingsStore, sanitizeDir, ORGANIZE_MODES };

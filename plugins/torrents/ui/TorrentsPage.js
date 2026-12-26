@@ -1,16 +1,29 @@
 // Copyright (C) 2017-2026 HomeBot Cinema
-// Main #/torrents page: Popular/Trending charts ranked by real swarm activity + Global Search & Season Packs.
+// Main #/torrents page: weekly Popular & Trending charts with quality/language/CAM filters,
+// keyboard navigation, skeleton loaders, cinematic releases modal with tiered grouping + swarm probe,
+// and global multi-indexer Search & Packs.
 
 const React = require('react');
 const PropTypes = require('prop-types');
-const { api, isAdmin } = require('stremio/common/serverApi');
+const { useNavigate } = require('react-router');
+const { useCore } = require('stremio/core');
+const { api, isAdmin, serverPlayerPath } = require('stremio/common/serverApi');
+const { confirmDialog } = require('stremio/common/dialogs');
 const ReleasesList = require('./ReleasesList');
+const {
+    formatUploadDate,
+    groupReleasesByTier,
+    extractLanguages,
+    filterChartItems,
+    bestResolutionOf,
+    pickBestRelease,
+} = require('./helpers');
 const styles = require('./styles');
 
 const DEFAULT_CATS = [
-    { id: 'movies', label: 'Popular Movies' },
-    { id: 'foreign', label: 'Foreign & Regional' },
-    { id: 'tv', label: 'Popular TV' },
+    { id: 'movies_popular', label: 'Popular Movies' },
+    { id: 'movies_foreign', label: 'Foreign Movies' },
+    { id: 'tv_popular', label: 'Popular TV' },
 ];
 
 const formatAge = (iso) => {
@@ -22,17 +35,39 @@ const formatAge = (iso) => {
     return `${h}h ago`;
 };
 
-const PosterCard = ({ g, onOpen }) => {
+const SkeletonGrid = () => (
+    <div className={styles['grid']}>
+        {Array.from({ length: 14 }).map((_, i) => (
+            <div key={i} className={styles['skeleton-card']} aria-hidden="true">
+                <div className={styles['skeleton-poster']} />
+                <div className={styles['skeleton-line']} />
+                <div className={styles['skeleton-line-short']} />
+            </div>
+        ))}
+    </div>
+);
+
+const PosterCard = ({ g, focused, onOpen, cardRef }) => {
     const [imgFailed, setImgFailed] = React.useState(false);
     const showImg = !!g.poster && !imgFailed;
     const title = g.displayTitle || g.title;
+    const bestRes = bestResolutionOf(g);
+    const rels = g.releases || [];
+    const allCam = rels.length > 0 && rels.every((r) => r && r.parsed && r.parsed.isCam);
+    const ss = g.serverStatus || {};
     return (
         <div
-            className={styles['card']}
+            ref={cardRef}
+            className={focused ? styles['card-focused'] : styles['card']}
             role="button"
             tabIndex={0}
             onClick={() => onOpen(g)}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onOpen(g); }}
+            onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onOpen(g);
+                }
+            }}
         >
             <div className={styles['poster-wrap']}>
                 {showImg ? (
@@ -47,8 +82,12 @@ const PosterCard = ({ g, onOpen }) => {
                     <div className={styles['poster-fallback']}>{(title || '?').slice(0, 2).toUpperCase()}</div>
                 )}
                 <span className={styles['card-swarm']} title="Top release seeders">▲ {g.maxSeeders}</span>
-                {g.hasPack ? <span className={styles['card-pack']}>PACK</span> : null}
-                {g.onServer ? <span className={styles['card-server']}>ON SERVER</span> : null}
+                {g.hasPack ? <span className={styles['card-pack']}>PACK</span> : (allCam ? <span className={styles['card-cam']}>CAM</span> : (bestRes === '4K' ? <span className={styles['card-res']}>4K</span> : null))}
+                {ss.onServer || g.onServer ? (
+                    <span className={styles['card-server']}>ON SERVER</span>
+                ) : (ss.downloading ? (
+                    <span className={styles['card-dl']}>{ss.progress || 0}%</span>
+                ) : null)}
             </div>
             <div className={styles['card-body']}>
                 <div className={styles['card-title']} title={title}>{title}</div>
@@ -61,24 +100,51 @@ const PosterCard = ({ g, onOpen }) => {
         </div>
     );
 };
-PosterCard.propTypes = { g: PropTypes.object.isRequired, onOpen: PropTypes.func.isRequired };
+PosterCard.propTypes = { g: PropTypes.object.isRequired, focused: PropTypes.bool, onOpen: PropTypes.func.isRequired, cardRef: PropTypes.func };
 
 const TorrentsPage = () => {
+    const core = useCore();
+    const navigate = useNavigate();
+
     const [tab, setTab] = React.useState('trending');
+    const [indexerCount, setIndexerCount] = React.useState(0);
     const [categories, setCategories] = React.useState(DEFAULT_CATS);
     const [category, setCategory] = React.useState('');
     const [trending, setTrending] = React.useState({ items: [], updatedAt: null, configured: true, loading: true, error: null });
     const [showUnmatched, setShowUnmatched] = React.useState(false);
     const [refreshing, setRefreshing] = React.useState(false);
+
+    // Chart filters
+    const [hideCam, setHideCam] = React.useState(false);
+    const [chartRes, setChartRes] = React.useState('');
+    const [packsOnly, setPacksOnly] = React.useState(false);
+    const [langFilter, setLangFilter] = React.useState('');
+
+    // Modal state
     const [selectedGroup, setSelectedGroup] = React.useState(null);
     const [extraReleases, setExtraReleases] = React.useState({ loading: false, packs: [], releases: [], error: null, loaded: false });
+    const [probeState, setProbeState] = React.useState({ loading: false, health: {} });
+    const [heroBusy, setHeroBusy] = React.useState(null);
+    const [heroMsg, setHeroMsg] = React.useState(null);
 
+    // Keyboard grid navigation
+    const [focusIdx, setFocusIdx] = React.useState(-1);
+    const cardRefs = React.useRef([]);
+
+    // Search state
     const [query, setQuery] = React.useState('');
     const [searchCat, setSearchCat] = React.useState('all');
     const [kind, setKind] = React.useState('all');
     const [resolution, setResolution] = React.useState('');
     const [sort, setSort] = React.useState('seeders');
+    const [searchHideCam, setSearchHideCam] = React.useState(false);
     const [searchState, setSearchState] = React.useState({ items: [], loading: false, error: null, ran: false });
+
+    React.useEffect(() => {
+        api('GET', '/api/torrents/status')
+            .then((st) => { if (st && Number.isFinite(st.enabledCount)) setIndexerCount(st.enabledCount); })
+            .catch(() => null);
+    }, []);
 
     const loadTrending = React.useCallback(async (cat) => {
         setTrending((s) => ({ ...s, loading: true, error: null }));
@@ -108,7 +174,20 @@ const TorrentsPage = () => {
     const openGroup = (g) => {
         setSelectedGroup(g);
         setExtraReleases({ loading: false, packs: [], releases: [], error: null, loaded: false });
+        setProbeState({ loading: false, health: {} });
+        setHeroBusy(null);
+        setHeroMsg(null);
     };
+
+    // Close modal on Escape
+    React.useEffect(() => {
+        if (!selectedGroup) return undefined;
+        const onKey = (e) => {
+            if (e.key === 'Escape') setSelectedGroup(null);
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [selectedGroup]);
 
     const loadMoreFromProwlarr = async (g) => {
         setExtraReleases({ loading: true, packs: [], releases: [], error: null, loaded: false });
@@ -121,6 +200,93 @@ const TorrentsPage = () => {
             setExtraReleases({ loading: false, packs: res.packs || [], releases: res.releases || [], error: null, loaded: true });
         } catch (e) {
             setExtraReleases({ loading: false, packs: [], releases: [], error: e.message, loaded: true });
+        }
+    };
+
+    const probeVisible = async (releases) => {
+        const hashes = [...new Set((releases || []).map((r) => r && r.infoHash).filter((h) => typeof h === 'string' && h.length === 40))].slice(0, 12);
+        if (!hashes.length) {
+            setHeroMsg('No pre-resolved hashes yet — click Play/Download or search indexers first.');
+            return;
+        }
+        setProbeState((s) => ({ ...s, loading: true }));
+        try {
+            const res = await api('POST', '/api/torrents/probe', { hashes });
+            setProbeState({ loading: false, health: (res && res.health) || {} });
+        } catch (e) {
+            setProbeState((s) => ({ ...s, loading: false }));
+            setHeroMsg(e.message);
+        }
+    };
+
+    const playBestInGroup = async (g) => {
+        const best = pickBestRelease(g.releases || []);
+        if (!best) return;
+        setHeroBusy('play');
+        setHeroMsg(null);
+        try {
+            const resolved = await api('POST', '/api/torrents/resolve', {
+                title: best.title,
+                magnetUrl: best.magnetUrl,
+                downloadUrl: best.downloadUrl,
+                infoUrl: best.infoUrl,
+                infoHash: best.infoHash,
+            });
+            const encoded = await core.transport.encodeStream({
+                name: best.indexer || 'Torrent',
+                description: best.title,
+                infoHash: resolved.infoHash,
+                sources: Array.isArray(resolved.sources) ? resolved.sources : [],
+            });
+            if (typeof encoded === 'string') {
+                navigate(serverPlayerPath(encoded, { type: g.type, imdbId: g.imdbId || undefined }));
+            }
+        } catch (e) {
+            setHeroMsg((e.data && e.data.message) || e.message);
+        } finally {
+            setHeroBusy(null);
+        }
+    };
+
+    const downloadBestInGroup = async (g, force = false) => {
+        const best = pickBestRelease(g.releases || []);
+        if (!best) return;
+        setHeroBusy('download');
+        setHeroMsg(null);
+        try {
+            const res = await api('POST', '/api/torrents/grab', {
+                title: best.title,
+                indexer: best.indexer,
+                size: best.size || 0,
+                magnetUrl: best.magnetUrl,
+                downloadUrl: best.downloadUrl,
+                infoUrl: best.infoUrl,
+                infoHash: best.infoHash,
+                isPack: !!(best.parsed && best.parsed.isPack),
+                force,
+                meta: {
+                    type: g.type,
+                    title: g.displayTitle || g.title,
+                    showTitle: g.type === 'series' ? (g.displayTitle || g.title) : null,
+                    imdbId: g.imdbId,
+                    tmdbId: g.tmdbId,
+                    year: g.year,
+                    poster: g.poster,
+                },
+            });
+            setHeroMsg(`Added best release to staging (${res.stagingDir}).`);
+        } catch (e) {
+            if (e.status === 409 && e.data && e.data.error === 'insufficient_space' && !force) {
+                const ok = await confirmDialog(e.data.message || 'Low disk space. Download anyway?', { title: 'Low disk space', confirmText: 'Download anyway' });
+                if (ok) {
+                    setHeroBusy(null);
+                    return downloadBestInGroup(g, true);
+                }
+            } else {
+                setHeroMsg((e.data && e.data.message) || e.message);
+            }
+        } finally {
+            setHeroBusy(null);
         }
     };
 
@@ -142,6 +308,7 @@ const TorrentsPage = () => {
         try {
             const qs = new URLSearchParams({ q: query.trim(), category: searchCat, kind, sort, limit: '100' });
             if (resolution) qs.set('resolution', resolution);
+            if (searchHideCam) qs.set('hideCam', '1');
             const data = await api('GET', `/api/torrents/search?${qs.toString()}`);
             setSearchState({ items: data.items || [], loading: false, error: null, ran: true });
         } catch (err) {
@@ -151,14 +318,46 @@ const TorrentsPage = () => {
 
     const matchedItems = trending.items.filter((g) => !!g.poster);
     const unmatchedItems = trending.items.filter((g) => !g.poster);
-    const visibleItems = showUnmatched || matchedItems.length === 0 ? trending.items : matchedItems;
-    const activeCat = category || (categories[0] && categories[0].id) || 'movies';
+    const baseItems = showUnmatched || matchedItems.length === 0 ? trending.items : matchedItems;
+    const languages = extractLanguages(baseItems, 6);
+    const visibleItems = filterChartItems(baseItems, { hideCam, resolution: chartRes, packsOnly, language: langFilter });
+    const activeCat = category || (categories[0] && categories[0].id) || 'movies_popular';
+
+    const onGridKeyDown = (e) => {
+        if (!visibleItems.length || selectedGroup) return;
+        const cols = Math.max(1, Math.floor((e.currentTarget.clientWidth || 900) / 180));
+        let next = focusIdx;
+        if (e.key === 'ArrowRight') next = Math.min(visibleItems.length - 1, Math.max(0, focusIdx + 1));
+        else if (e.key === 'ArrowLeft') next = Math.max(0, focusIdx - 1);
+        else if (e.key === 'ArrowDown') next = Math.min(visibleItems.length - 1, focusIdx < 0 ? 0 : focusIdx + cols);
+        else if (e.key === 'ArrowUp') next = Math.max(0, focusIdx - cols);
+        else return;
+        e.preventDefault();
+        setFocusIdx(next);
+        if (cardRefs.current[next]) cardRefs.current[next].focus();
+    };
+
+    const modalMeta = selectedGroup ? {
+        type: selectedGroup.type,
+        title: selectedGroup.displayTitle || selectedGroup.title,
+        showTitle: selectedGroup.type === 'series' ? (selectedGroup.displayTitle || selectedGroup.title) : null,
+        imdbId: selectedGroup.imdbId,
+        tmdbId: selectedGroup.tmdbId,
+        year: selectedGroup.year,
+        poster: selectedGroup.poster,
+    } : null;
+
+    const modalTiers = selectedGroup ? groupReleasesByTier(selectedGroup.releases || []) : [];
+    const latestDate = selectedGroup && selectedGroup.releases && selectedGroup.releases[0]
+        ? formatUploadDate(selectedGroup.releases[0].publishDate)
+        : null;
+    const modalBestRes = selectedGroup ? bestResolutionOf(selectedGroup) : null;
 
     return (
         <div className={styles['scroll']}>
             <div className={styles['page']}>
                 <div className={styles['header']}>
-                    <div>
+                    <div className={styles['header-copy']}>
                         <h1 className={styles['title']}>Torrents &amp; Packs</h1>
                         <p className={styles['subtitle']}>Weekly Popular &amp; Trending charts ranked by live seeders and peers, plus multi-indexer search and full season packs.</p>
                     </div>
@@ -181,7 +380,7 @@ const TorrentsPage = () => {
                                         key={c.id}
                                         type="button"
                                         className={activeCat === c.id ? styles['pill-active'] : styles['pill']}
-                                        onClick={() => { setCategory(c.id); setSelectedGroup(null); setShowUnmatched(false); }}
+                                        onClick={() => { setCategory(c.id); setSelectedGroup(null); setShowUnmatched(false); setLangFilter(''); setFocusIdx(-1); }}
                                     >
                                         {c.label}
                                     </button>
@@ -197,21 +396,45 @@ const TorrentsPage = () => {
                             </div>
                         </div>
 
+                        {!trending.loading && trending.items.length > 0 ? (
+                            <div className={styles['filter-bar']}>
+                                <button type="button" className={hideCam ? styles['chip-active'] : styles['chip']} onClick={() => setHideCam((v) => !v)}>Hide CAM/TS</button>
+                                <button type="button" className={packsOnly ? styles['chip-active'] : styles['chip']} onClick={() => setPacksOnly((v) => !v)}>Packs only</button>
+                                <button type="button" className={chartRes === '4K' ? styles['chip-active'] : styles['chip']} onClick={() => setChartRes((v) => (v === '4K' ? '' : '4K'))}>4K</button>
+                                <button type="button" className={chartRes === '1080p' ? styles['chip-active'] : styles['chip']} onClick={() => setChartRes((v) => (v === '1080p' ? '' : '1080p'))}>1080p</button>
+                                {languages.map((lang) => (
+                                    <button key={lang} type="button" className={langFilter === lang ? styles['chip-active'] : styles['chip']} onClick={() => setLangFilter((v) => (v === lang ? '' : lang))}>
+                                        {lang}
+                                    </button>
+                                ))}
+                            </div>
+                        ) : null}
+
                         {!trending.configured ? (
                             <div className={styles['notice']}>Prowlarr is not configured yet. Set PROWLARR_URL and PROWLARR_API_KEY in environment or data/plugins.json.</div>
                         ) : null}
                         {trending.error ? <div className={styles['error']}>{trending.error}</div> : null}
-                        {trending.loading ? <div className={styles['empty']}>Loading weekly popular titles…</div> : null}
+                        {trending.loading ? <SkeletonGrid /> : null}
                         {!trending.loading && !trending.items.length && !trending.error ? (
                             <div className={styles['empty']}>
                                 Chart cache is warming up. {isAdmin() ? 'Click Refresh to fetch this chart now.' : 'Please check back in a moment.'}
                             </div>
                         ) : null}
 
+                        {!trending.loading && trending.items.length > 0 && visibleItems.length === 0 ? (
+                            <div className={styles['empty']}>No titles match your current filters.</div>
+                        ) : null}
+
                         {!trending.loading && visibleItems.length > 0 ? (
-                            <div className={styles['grid']}>
-                                {visibleItems.map((g) => (
-                                    <PosterCard key={g.key} g={g} onOpen={openGroup} />
+                            <div className={styles['grid']} onKeyDown={onGridKeyDown}>
+                                {visibleItems.map((g, i) => (
+                                    <PosterCard
+                                        key={g.key}
+                                        g={g}
+                                        focused={focusIdx === i}
+                                        onOpen={openGroup}
+                                        cardRef={(el) => { cardRefs.current[i] = el; }}
+                                    />
                                 ))}
                             </div>
                         ) : null}
@@ -239,34 +462,41 @@ const TorrentsPage = () => {
                             </button>
                         </form>
                         <div className={styles['bar']}>
-                            <select className={styles['select']} value={searchCat} onChange={(e) => setSearchCat(e.target.value)}>
-                                <option value="all">All categories</option>
-                                <option value="movies">Movies</option>
-                                <option value="tv">TV Shows</option>
-                                <option value="foreign">Foreign &amp; Regional</option>
-                            </select>
-                            <select className={styles['select']} value={kind} onChange={(e) => setKind(e.target.value)}>
-                                <option value="all">All types</option>
-                                <option value="pack">Season packs &amp; collections</option>
-                                <option value="movie">Single movies</option>
-                                <option value="episode">Single episodes</option>
-                            </select>
-                            <select className={styles['select']} value={resolution} onChange={(e) => setResolution(e.target.value)}>
-                                <option value="">Any quality</option>
-                                <option value="4K">4K / 2160p</option>
-                                <option value="1080p">1080p</option>
-                                <option value="720p">720p</option>
-                            </select>
-                            <select className={styles['select']} value={sort} onChange={(e) => setSort(e.target.value)}>
-                                <option value="seeders">Sort: Most seeders</option>
-                                <option value="score">Sort: Best quality + pack</option>
-                                <option value="newest">Sort: Newest</option>
-                                <option value="size">Sort: Largest</option>
-                            </select>
+                            <div className={styles['pills']}>
+                                <select className={styles['select']} value={searchCat} onChange={(e) => setSearchCat(e.target.value)}>
+                                    <option value="all">All categories</option>
+                                    <option value="movies">Movies</option>
+                                    <option value="tv">TV Shows</option>
+                                    <option value="foreign">Foreign &amp; Regional</option>
+                                </select>
+                                <select className={styles['select']} value={kind} onChange={(e) => setKind(e.target.value)}>
+                                    <option value="all">All types</option>
+                                    <option value="pack">Season packs &amp; collections</option>
+                                    <option value="movie">Single movies</option>
+                                    <option value="episode">Single episodes</option>
+                                </select>
+                                <select className={styles['select']} value={resolution} onChange={(e) => setResolution(e.target.value)}>
+                                    <option value="">Any quality</option>
+                                    <option value="4K">4K / 2160p</option>
+                                    <option value="1080p">1080p</option>
+                                    <option value="720p">720p</option>
+                                </select>
+                                <select className={styles['select']} value={sort} onChange={(e) => setSort(e.target.value)}>
+                                    <option value="seeders">Sort: Most seeders</option>
+                                    <option value="score">Sort: Best quality + pack</option>
+                                    <option value="newest">Sort: Newest</option>
+                                    <option value="size">Sort: Largest</option>
+                                </select>
+                                <button type="button" className={searchHideCam ? styles['chip-active'] : styles['chip']} onClick={() => setSearchHideCam((v) => !v)}>Hide CAM/TS</button>
+                            </div>
                         </div>
 
                         {searchState.error ? <div className={styles['error']}>{searchState.error}</div> : null}
-                        {searchState.loading ? <div className={styles['empty']}>Querying Prowlarr indexers…</div> : null}
+                        {searchState.loading ? (
+                            <div className={styles['empty']}>
+                                Searching {indexerCount > 0 ? `${indexerCount} Prowlarr indexers` : 'Prowlarr indexers'}…
+                            </div>
+                        ) : null}
                         {!searchState.loading && !searchState.ran ? (
                             <div className={styles['empty']}>Enter a title above, or leave empty and hit Search to list the latest active releases.</div>
                         ) : null}
@@ -279,84 +509,88 @@ const TorrentsPage = () => {
                 {selectedGroup ? (
                     <div className={styles['modal-backdrop']} role="dialog" aria-modal="true" onClick={() => setSelectedGroup(null)}>
                         <div className={styles['modal']} onClick={(e) => e.stopPropagation()}>
-                            <div className={styles['modal-head']}>
-                                <div>
-                                    <h2 className={styles['modal-title']}>{selectedGroup.displayTitle || selectedGroup.title}</h2>
-                                    <div className={styles['muted']}>
-                                        {selectedGroup.year ? `${selectedGroup.year} · ` : ''}
-                                        ▲ {selectedGroup.totalSeeders} total seeders · ▼ {selectedGroup.totalLeechers} peers · {selectedGroup.releaseCount} releases
+                            <div
+                                className={styles['modal-hero']}
+                                style={selectedGroup.background || selectedGroup.poster
+                                    ? { backgroundImage: `linear-gradient(180deg, rgba(20,20,24,0.62) 0%, #141418 100%), url("${selectedGroup.background || selectedGroup.poster}")` }
+                                    : undefined}
+                            >
+                                <div className={styles['modal-hero-row']}>
+                                    {selectedGroup.poster ? <img className={styles['modal-poster']} src={selectedGroup.poster} alt={selectedGroup.displayTitle || selectedGroup.title} /> : null}
+                                    <div className={styles['modal-hero-info']}>
+                                        <div className={styles['modal-head']}>
+                                            <div>
+                                                <h2 className={styles['modal-title']}>{selectedGroup.displayTitle || selectedGroup.title}</h2>
+                                                <div className={styles['hero-meta']}>
+                                                    {selectedGroup.year ? <span>{selectedGroup.year}</span> : null}
+                                                    {selectedGroup.imdbRating || selectedGroup.rating ? <span className={styles['card-rating']}>★ {Number(selectedGroup.imdbRating || selectedGroup.rating).toFixed(1)}</span> : null}
+                                                    {modalBestRes ? <span className={styles['badge']}>{modalBestRes}</span> : null}
+                                                    {selectedGroup.hasPack ? <span className={styles['badge-pack']}>PACK</span> : null}
+                                                    <span className={styles['seeds']}>▲ {selectedGroup.totalSeeders}</span>
+                                                    <span className={styles['muted']}>▼ {selectedGroup.totalLeechers}</span>
+                                                    {latestDate ? <span className={styles['muted']}>{latestDate}</span> : null}
+                                                </div>
+                                                {selectedGroup.genres && selectedGroup.genres.length ? (
+                                                    <div className={styles['hero-genres']}>{selectedGroup.genres.slice(0, 4).join(' · ')}</div>
+                                                ) : null}
+                                            </div>
+                                            <button type="button" className={styles['btn']} onClick={() => setSelectedGroup(null)}>Close</button>
+                                        </div>
+                                        {selectedGroup.description ? <p className={styles['hero-desc']}>{selectedGroup.description}</p> : null}
+                                        <div className={styles['modal-actions']}>
+                                            <button type="button" className={styles['btn-play']} disabled={!!heroBusy} onClick={() => playBestInGroup(selectedGroup)}>
+                                                {heroBusy === 'play' ? 'Opening…' : '▶ Play Best'}
+                                            </button>
+                                            <button type="button" className={styles['btn-primary']} disabled={!!heroBusy} onClick={() => downloadBestInGroup(selectedGroup)}>
+                                                {heroBusy === 'download' ? 'Adding…' : 'Download Best'}
+                                            </button>
+                                            <button type="button" className={styles['btn']} disabled={probeState.loading} onClick={() => probeVisible(selectedGroup.releases)}>
+                                                {probeState.loading ? 'Probing…' : 'Probe swarm'}
+                                            </button>
+                                            {selectedGroup.imdbId ? (
+                                                <a className={styles['btn']} href={`#/detail/${selectedGroup.type === 'series' ? 'series' : 'movie'}/${encodeURIComponent(selectedGroup.imdbId)}`}>
+                                                    Open title
+                                                </a>
+                                            ) : null}
+                                        </div>
+                                        {heroMsg ? <div className={styles['row-ok']} style={{ marginTop: '0.5rem' }}>{heroMsg}</div> : null}
                                     </div>
-                                </div>
-                                <div className={styles['modal-actions']}>
-                                    {selectedGroup.imdbId ? (
-                                        <a className={styles['btn']} href={`#/detail/${selectedGroup.type === 'series' ? 'series' : 'movie'}/${encodeURIComponent(selectedGroup.imdbId)}`}>
-                                            Open title
-                                        </a>
-                                    ) : null}
-                                    <button type="button" className={styles['btn']} onClick={() => setSelectedGroup(null)}>Close</button>
                                 </div>
                             </div>
-                            <ReleasesList
-                                items={selectedGroup.releases || []}
-                                meta={{
-                                    type: selectedGroup.type,
-                                    title: selectedGroup.displayTitle || selectedGroup.title,
-                                    showTitle: selectedGroup.type === 'series' ? (selectedGroup.displayTitle || selectedGroup.title) : null,
-                                    imdbId: selectedGroup.imdbId,
-                                    tmdbId: selectedGroup.tmdbId,
-                                    year: selectedGroup.year,
-                                    poster: selectedGroup.poster,
-                                }}
-                                compact
-                            />
-                            <div className={styles['modal-more']}>
-                                {!extraReleases.loaded && !extraReleases.loading ? (
-                                    <button type="button" className={styles['btn-primary']} onClick={() => loadMoreFromProwlarr(selectedGroup)}>
-                                        Find all releases &amp; season packs across indexers
-                                    </button>
-                                ) : null}
-                                {extraReleases.loading ? <div className={styles['muted']}>Searching all Prowlarr indexers…</div> : null}
-                                {extraReleases.error ? <div className={styles['error']}>{extraReleases.error}</div> : null}
-                                {extraReleases.loaded && !extraReleases.error ? (
-                                    <div className={styles['meta-group']}>
-                                        {extraReleases.packs.length > 0 ? (
-                                            <>
-                                                <div className={styles['meta-heading']}>Season Packs &amp; Collections</div>
-                                                <ReleasesList
-                                                    items={extraReleases.packs}
-                                                    meta={{
-                                                        type: selectedGroup.type,
-                                                        title: selectedGroup.displayTitle || selectedGroup.title,
-                                                        showTitle: selectedGroup.type === 'series' ? (selectedGroup.displayTitle || selectedGroup.title) : null,
-                                                        imdbId: selectedGroup.imdbId,
-                                                        tmdbId: selectedGroup.tmdbId,
-                                                        year: selectedGroup.year,
-                                                        poster: selectedGroup.poster,
-                                                    }}
-                                                    compact
-                                                />
-                                            </>
-                                        ) : null}
-                                        {extraReleases.releases.length > 0 ? (
-                                            <>
-                                                <div className={styles['meta-heading']} style={{ marginTop: '0.8rem' }}>More Indexer Releases</div>
-                                                <ReleasesList
-                                                    items={extraReleases.releases.slice(0, 20)}
-                                                    meta={{
-                                                        type: selectedGroup.type,
-                                                        title: selectedGroup.displayTitle || selectedGroup.title,
-                                                        showTitle: selectedGroup.type === 'series' ? (selectedGroup.displayTitle || selectedGroup.title) : null,
-                                                        imdbId: selectedGroup.imdbId,
-                                                        tmdbId: selectedGroup.tmdbId,
-                                                        year: selectedGroup.year,
-                                                        poster: selectedGroup.poster,
-                                                    }}
-                                                    compact
-                                                />
-                                            </>
-                                        ) : null}
+
+                            <div className={styles['modal-body']}>
+                                {modalTiers.map((tier) => (
+                                    <div key={tier.id} className={styles['meta-group']}>
+                                        <div className={styles['meta-heading']}>{tier.label} ({tier.items.length})</div>
+                                        <ReleasesList items={tier.items} meta={modalMeta} probeHealth={probeState.health} compact />
                                     </div>
-                                ) : null}
+                                ))}
+
+                                <div className={styles['modal-more']}>
+                                    {!extraReleases.loaded && !extraReleases.loading ? (
+                                        <button type="button" className={styles['btn-primary']} onClick={() => loadMoreFromProwlarr(selectedGroup)}>
+                                            Find all releases &amp; season packs across {indexerCount > 0 ? `${indexerCount} indexers` : 'indexers'}
+                                        </button>
+                                    ) : null}
+                                    {extraReleases.loading ? <div className={styles['muted']}>Searching {indexerCount > 0 ? `${indexerCount} Prowlarr indexers` : 'Prowlarr indexers'}…</div> : null}
+                                    {extraReleases.error ? <div className={styles['error']}>{extraReleases.error}</div> : null}
+                                    {extraReleases.loaded && !extraReleases.error ? (
+                                        <div className={styles['meta-group']}>
+                                            {extraReleases.packs.length > 0 ? (
+                                                <>
+                                                    <div className={styles['meta-heading']}>Season Packs &amp; Collections ({extraReleases.packs.length})</div>
+                                                    <ReleasesList items={extraReleases.packs} meta={modalMeta} probeHealth={probeState.health} compact />
+                                                </>
+                                            ) : null}
+                                            {extraReleases.releases.length > 0 ? (
+                                                <>
+                                                    <div className={styles['meta-heading']} style={{ marginTop: '0.8rem' }}>More Indexer Releases ({Math.min(extraReleases.releases.length, 25)})</div>
+                                                    <ReleasesList items={extraReleases.releases.slice(0, 25)} meta={modalMeta} probeHealth={probeState.health} compact />
+                                                </>
+                                            ) : null}
+                                        </div>
+                                    ) : null}
+                                </div>
                             </div>
                         </div>
                     </div>

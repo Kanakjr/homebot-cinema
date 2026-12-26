@@ -1,7 +1,11 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseChartHtml, parseChartsConfig, parseSizeBytes, extractMagnetFromHtml } = require('../server/charts');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { openDb } = require('../../../server/db');
+const { createChartsClient, parseChartHtml, parseChartsConfig, parseSizeBytes, extractMagnetFromHtml } = require('../server/charts');
 
 test('parses generic chart HTML rows with seeds, leeches, size, and detail link', () => {
     const html = `
@@ -42,4 +46,24 @@ test('validates operator chart config JSON', () => {
     ]));
     assert.equal(cfg.length, 1);
     assert.equal(cfg[0].id, 'movies_popular');
+});
+
+test('persists resolved magnets in SQLite across client instances', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'torrents-charts-'));
+    try {
+        const db = openDb(tmp);
+        db.migratePlugin('torrents', [
+            'CREATE TABLE IF NOT EXISTS torrents_magnets (info_url TEXT PRIMARY KEY, magnet_url TEXT NOT NULL, info_hash TEXT, resolved_at INTEGER NOT NULL);',
+        ]);
+        const cfg = JSON.stringify([{ id: 'movies_popular', label: 'Popular', url: 'https://example.org/m', type: 'movie' }]);
+        const c1 = createChartsClient({ chartsJson: cfg, raw: db.raw });
+        const mag = `magnet:?xt=urn:btih:${'f'.repeat(40)}&dn=Test`;
+        c1.cacheMagnet('https://example.org/torrent/1/', mag);
+
+        const c2 = createChartsClient({ chartsJson: cfg, raw: db.raw });
+        assert.equal(c2.getCachedMagnet('https://example.org/torrent/1/'), mag);
+        db.close();
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
 });

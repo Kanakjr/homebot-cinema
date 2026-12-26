@@ -1,13 +1,14 @@
 'use strict';
 // Builds and caches Popular / Trending lists:
-//   - Prefers operator-configured weekly chart sources (charts.js, e.g. real weekly popular/trending tables via Byparr).
+//   - Prefers operator-configured weekly chart sources (charts.js).
 //   - Falls back to Prowlarr feeds when no chart sources are configured.
-// Enriches titles with smart multi-pass matching: TMDB -> Cinemeta -> Metahub poster CDN.
+// Enriches titles with smart multi-pass matching (TMDB -> Cinemeta -> Metahub),
+// deduplicates post-enrichment (so two groups that resolve to the same show merge into one card),
+// and pre-resolves top release magnets via fast direct Prowlarr indexers so Play/Download is instant.
 
-const { normalizeResult, groupByTitle } = require('./grouping');
+const { normalizeResult, groupByTitle, dedupeReleases, swarmScore } = require('./grouping');
 const { normKey } = require('./parser');
 
-// Fallback Torznab feeds when no chart URLs are configured.
 const FALLBACK_FEEDS = {
     movies: { label: 'Popular Movies', categories: [2000, 2040, 2045], type: 'movie' },
     foreign: { label: 'Foreign & Regional', categories: [2070, 2010, 2000], type: 'movie', foreignOnly: true },
@@ -19,15 +20,14 @@ const METAHUB_POSTER = (imdbId) => `https://images.metahub.space/poster/medium/$
 
 const MAX_ENRICH = 36;
 const ENRICH_CONCURRENCY = 5;
+const PRE_RESOLVE_LIMIT = 15;
 
 function titleCandidates(rawTitle) {
     const t = String(rawTitle || '').trim();
     if (!t) return [];
     const cands = [t];
-    // Strip subtitles after colon / dash (e.g. "Show: Subtitle" -> "Show")
     const beforeSep = t.split(/\s*[:–—-]\s*/)[0].trim();
     if (beforeSep && beforeSep.length >= 3 && beforeSep !== t) cands.push(beforeSep);
-    // Strip trailing season/part numbers or parentheticals
     const stripped = t.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+\b(part|vol|chapter|season)\s*\w+$/i, '').trim();
     if (stripped && stripped.length >= 3 && !cands.includes(stripped)) cands.push(stripped);
     return cands;
@@ -71,6 +71,49 @@ function pickBestCandidate(items, query, year) {
     return bestScore >= 40 ? best : null;
 }
 
+/** Merge groups that resolved to the same IMDb ID or normalized display title + type. */
+function dedupeEnrichedGroups(groups) {
+    const byKey = new Map();
+    const out = [];
+    for (const g of groups) {
+        const k = g.imdbId
+            ? `imdb:${g.imdbId}`
+            : `${g.type}:${normKey(g.displayTitle || g.title)}`;
+        if (!k || k.endsWith(':')) {
+            out.push(g);
+            continue;
+        }
+        const prev = byKey.get(k);
+        if (!prev) {
+            byKey.set(k, g);
+            out.push(g);
+            continue;
+        }
+        const mergedRels = dedupeReleases([...(prev.releases || []), ...(g.releases || [])])
+            .sort((a, b) => swarmScore(b) - swarmScore(a));
+        prev.releases = mergedRels.slice(0, 30);
+        prev.releaseCount = mergedRels.length;
+        prev.maxSeeders = Math.max(prev.maxSeeders || 0, g.maxSeeders || 0);
+        prev.totalSeeders = mergedRels.reduce((n, r) => n + (r.seeders || 0), 0);
+        prev.totalLeechers = mergedRels.reduce((n, r) => n + (r.leechers || 0), 0);
+        prev.hasPack = Boolean(prev.hasPack || g.hasPack);
+        prev.isForeign = Boolean(prev.isForeign || g.isForeign);
+        prev.resolutions = [...new Set([...(prev.resolutions || []), ...(g.resolutions || [])])];
+        prev.languages = [...new Set([...(prev.languages || []), ...(g.languages || [])])];
+        prev.topRelease = prev.releases[0] || prev.topRelease;
+        prev.swarmScore = Math.max(prev.swarmScore || 0, g.swarmScore || 0);
+        if (!prev.poster && g.poster) prev.poster = g.poster;
+        if (!prev.background && g.background) prev.background = g.background;
+        if (!prev.description && g.description) prev.description = g.description;
+        if (!prev.rating && g.rating) prev.rating = g.rating;
+        if (!prev.imdbRating && g.imdbRating) prev.imdbRating = g.imdbRating;
+        if (!prev.year && g.year) prev.year = g.year;
+        if (!prev.genres || !prev.genres.length) prev.genres = g.genres || [];
+        prev.onServer = Boolean(prev.onServer || g.onServer);
+    }
+    return out;
+}
+
 async function defaultCinemetaSearch(type, query, fetchImpl = fetch) {
     try {
         const kind = type === 'series' ? 'series' : 'movie';
@@ -108,11 +151,9 @@ async function enrichGroups(groups, { tmdb, imdbRatings, library, log, fetchImpl
             const g = slice[idx];
             try {
                 let match = null;
-                // Pass 1: TMDB by IMDb ID
                 if (tmdbReady && g.imdbId && typeof tmdb.byImdb === 'function') {
                     match = await tmdb.byImdb(g.imdbId, g.type);
                 }
-                // Pass 2: TMDB smart search across candidate titles (primary type first, fallback other type)
                 if (tmdbReady && (!match || !match.poster) && typeof tmdb.search === 'function') {
                     const cands = titleCandidates(g.title);
                     const altType = g.type === 'series' ? 'movie' : 'series';
@@ -130,7 +171,6 @@ async function enrichGroups(groups, { tmdb, imdbRatings, library, log, fetchImpl
                         }
                     }
                 }
-                // Pass 3: Cinemeta meta by IMDb ID (recovers posters for very new/foreign titles TMDB skipped)
                 if ((!match || !match.poster) && g.imdbId) {
                     const cm = await defaultCinemetaMeta(g.type, g.imdbId, fetchImpl);
                     if (cm && cm.poster) {
@@ -147,7 +187,6 @@ async function enrichGroups(groups, { tmdb, imdbRatings, library, log, fetchImpl
                         };
                     }
                 }
-                // Pass 4: Cinemeta catalog search fallback
                 if ((!match || !match.poster) && g.title && g.title.length >= 2) {
                     for (const t of titleCandidates(g.title).slice(0, 2)) {
                         const metas = await defaultCinemetaSearch(g.type, t, fetchImpl);
@@ -205,7 +244,47 @@ async function enrichGroups(groups, { tmdb, imdbRatings, library, log, fetchImpl
         } catch (_) { /* keep existing ratings */ }
     }
 
-    return enriched;
+    return dedupeEnrichedGroups(enriched);
+}
+
+/** Pre-resolve magnets for the top chart items via fast direct Prowlarr indexers (never blocks on solver). */
+async function preResolveTopMagnets(groups, { prowlarr, charts }) {
+    if (!prowlarr || !prowlarr.configured() || typeof prowlarr.fastIndexerIds !== 'function') return 0;
+    const fastIds = await prowlarr.fastIndexerIds().catch(() => []);
+    if (!fastIds.length) return 0;
+    let resolvedCount = 0;
+    const targets = groups.filter((g) => g.poster).slice(0, PRE_RESOLVE_LIMIT);
+    const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+    for (const g of targets) {
+        const rel = g.releases && g.releases[0];
+        if (!rel || rel.magnetUrl || rel.infoHash || !rel.infoUrl) continue;
+        const cached = charts && typeof charts.getCachedMagnet === 'function' ? charts.getCachedMagnet(rel.infoUrl) : null;
+        if (cached) {
+            const hm = cached.match(/btih:([a-f0-9]{40})/i);
+            rel.magnetUrl = cached;
+            if (hm) rel.infoHash = hm[1].toLowerCase();
+            resolvedCount++;
+            continue;
+        }
+        try {
+            const targetNorm = norm(rel.title);
+            const hits = await prowlarr.search({ query: rel.title.slice(0, 90), indexerIds: fastIds, limit: 10, timeout: 4500 });
+            const match = hits.find((h) => norm(h.title) === targetNorm && (h.magnetUrl || h.infoHash))
+                || hits.find((h) => norm(h.title).startsWith(targetNorm.slice(0, 26)) && (h.magnetUrl || h.infoHash));
+            if (!match) continue;
+            const mag = match.magnetUrl && match.magnetUrl.startsWith('magnet:')
+                ? match.magnetUrl
+                : (match.infoHash ? `magnet:?xt=urn:btih:${match.infoHash.toLowerCase()}&dn=${encodeURIComponent(rel.title)}` : null);
+            if (!mag) continue;
+            const hm = mag.match(/btih:([a-f0-9]{40})/i);
+            rel.magnetUrl = mag;
+            if (hm) rel.infoHash = hm[1].toLowerCase();
+            if (charts && typeof charts.cacheMagnet === 'function') charts.cacheMagnet(rel.infoUrl, mag);
+            resolvedCount++;
+        } catch (_) { /* skip silently */ }
+    }
+    return resolvedCount;
 }
 
 function createTrendingService({ prowlarr, charts, raw, settings, tmdb, imdbRatings, library, activity, log }) {
@@ -265,7 +344,6 @@ function createTrendingService({ prowlarr, charts, raw, settings, tmdb, imdbRati
                 const isAnimeCat = r.categories.some((c) => c === 5070 || c === 127720 || c === 140679);
                 if (category === 'movies' && (isAnimeCat || r.parsed.episode !== null || r.parsed.season !== null)) return false;
                 if (feed.foreignOnly && !r.parsed.isForeign) return false;
-                // Avoid placeholder capped 100-seeder spam entries in fallback Prowlarr feeds.
                 if (r.seeders === 100 && r.leechers === 0) return false;
                 return r.parsed.type === feed.type || feed.foreignOnly;
             });
@@ -281,8 +359,10 @@ function createTrendingService({ prowlarr, charts, raw, settings, tmdb, imdbRati
 
         const grouped = groupByTitle(normalized, { minSeeders: cfg.minSeeders, limit: 48 });
         const enriched = await enrichGroups(grouped, { tmdb, imdbRatings, library, log });
-        // Prefer poster-bearing matched cards first, preserving swarm order inside each tier.
         enriched.sort((a, b) => (Number(!!b.poster) - Number(!!a.poster)) || (b.swarmScore - a.swarmScore));
+        if (charts && charts.configured()) {
+            await preResolveTopMagnets(enriched, { prowlarr, charts }).catch(() => 0);
+        }
         const updatedAt = writeCache(category, enriched);
         return { category, updatedAt, count: enriched.length, items: enriched };
     }
@@ -325,4 +405,4 @@ function createTrendingService({ prowlarr, charts, raw, settings, tmdb, imdbRati
     };
 }
 
-module.exports = { createTrendingService, FALLBACK_FEEDS, enrichGroups, pickBestCandidate, titleCandidates };
+module.exports = { createTrendingService, FALLBACK_FEEDS, enrichGroups, pickBestCandidate, titleCandidates, dedupeEnrichedGroups, preResolveTopMagnets };

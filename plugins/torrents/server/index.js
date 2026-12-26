@@ -1,10 +1,13 @@
 'use strict';
-// Plugin "torrents": Prowlarr-backed multi-indexer search, season packs, and Popular / Trending charts.
+// Plugin "torrents": Prowlarr-backed multi-indexer search, season packs, weekly Popular/Trending charts,
+// persistent magnet cache, swarm probing, pack episode listing, and staging->library organizer.
 
 const { createProwlarrClient } = require('./prowlarr');
 const { createChartsClient } = require('./charts');
 const { createSettingsStore } = require('./settings');
 const { createTrendingService } = require('./trending');
+const { createStagingService } = require('./staging');
+const { createPackFilesClient } = require('./pack_files');
 const { registerTorrentsRoutes } = require('./routes');
 
 const MIGRATIONS = [
@@ -17,6 +20,12 @@ const MIGRATIONS = [
         category TEXT PRIMARY KEY,
         payload TEXT NOT NULL,
         updated_at TEXT NOT NULL
+    );`,
+    `CREATE TABLE IF NOT EXISTS torrents_magnets (
+        info_url TEXT PRIMARY KEY,
+        magnet_url TEXT NOT NULL,
+        info_hash TEXT,
+        resolved_at INTEGER NOT NULL
     );`,
 ];
 
@@ -33,6 +42,7 @@ function register(ctx) {
     const charts = createChartsClient({
         chartsJson: ctx.config.get('TORRENTS_CHARTS_JSON', ''),
         solverUrl: ctx.config.get('TORRENTS_SOLVER_URL', ''),
+        raw: ctx.db.raw,
     });
     const settings = createSettingsStore({ raw: ctx.db.raw, config: ctx.config });
     const trending = createTrendingService({
@@ -46,20 +56,36 @@ function register(ctx) {
         activity: ctx.services.activity,
         log: ctx.log,
     });
+    const staging = createStagingService({
+        downloadsManager: ctx.services.downloads,
+        library: ctx.services.library,
+        settings,
+        events: ctx.events,
+        hooks: ctx.hooks,
+        log: ctx.log,
+    });
+    const packFiles = createPackFilesClient({
+        host: ctx.config.get('STREMIO_SERVER_HOST', 'stremio-streaming-server'),
+        port: ctx.config.int('STREMIO_SERVER_PORT', 11470),
+    });
 
     registerTorrentsRoutes(ctx.app, {
         prowlarr,
         charts,
         trending,
         settings,
+        staging,
+        packFiles,
         auth: ctx.auth,
         downloadsManager: ctx.services.downloads,
+        library: ctx.services.library,
+        quality: ctx.services.quality,
+        probeMany: ctx.services.probeMany,
         db: ctx.db,
         log: ctx.log,
     });
 
-    // Warm any empty chart cache right away (even during the 10-minute boot quiet window).
-    // Scheduled refreshes (default every 6 hours) respect activity.busy().
+    // Warm only empty charts shortly after boot; scheduled refreshes (default 6h) respect activity.busy().
     let timer = null;
     const scheduleNext = () => {
         if (timer) clearTimeout(timer);
@@ -86,7 +112,21 @@ function register(ctx) {
     }, 10 * 1000);
     if (typeof warmTimer.unref === 'function') warmTimer.unref();
 
-    return { prowlarr, charts, trending, settings };
+    // Background staging check: only auto-organizes when admin explicitly sets organizeMode to 'move' or 'hardlink'.
+    const stagingTimer = setInterval(() => {
+        try {
+            const mode = settings.get().organizeMode;
+            if (mode === 'move' || mode === 'hardlink') {
+                const plan = staging.planStaged();
+                if (plan.items.length > 0) staging.organize();
+            }
+        } catch (e) {
+            ctx.log.warn('staging auto-check failed:', e.message);
+        }
+    }, 2 * 60 * 1000);
+    if (typeof stagingTimer.unref === 'function') stagingTimer.unref();
+
+    return { prowlarr, charts, trending, settings, staging, packFiles };
 }
 
 module.exports = { register };
