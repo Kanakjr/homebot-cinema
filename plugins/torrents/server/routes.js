@@ -259,21 +259,56 @@ function registerTorrentsRoutes(app, { prowlarr, charts, trending, settings, aut
         } catch (e) { fail(res, e); }
     });
 
+    const resolveReleaseMagnet = async ({ title, magnetUrl, infoHash, downloadUrl, infoUrl }) => {
+        if (typeof magnetUrl === 'string' && magnetUrl.startsWith('magnet:')) return magnetUrl;
+        if (typeof infoHash === 'string' && /^[a-f0-9]{40}$/i.test(infoHash)) {
+            return `magnet:?xt=urn:btih:${infoHash.toLowerCase()}&dn=${encodeURIComponent(title)}`;
+        }
+        if (typeof downloadUrl === 'string' && downloadUrl.length > 0) {
+            return prowlarr.resolveMagnet(downloadUrl);
+        }
+        if (typeof infoUrl === 'string' && infoUrl.length > 0 && charts && charts.configured()) {
+            const cached = typeof charts.getCachedMagnet === 'function' ? charts.getCachedMagnet(infoUrl) : null;
+            if (cached) return cached;
+            // Fast path: check direct (non-solver) Prowlarr indexers first so Play/Download resolves in ~1 s instead of waiting on a headless browser.
+            if (prowlarr.configured() && typeof prowlarr.fastIndexerIds === 'function' && title) {
+                try {
+                    const fastIds = await prowlarr.fastIndexerIds();
+                    if (fastIds.length) {
+                        const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+                        const targetNorm = norm(title);
+                        const hits = await prowlarr.search({ query: title.slice(0, 100), indexerIds: fastIds, limit: 15, timeout: 6000 });
+                        const exact = hits.find((h) => norm(h.title) === targetNorm && (h.magnetUrl || h.infoHash))
+                            || hits.find((h) => norm(h.title).startsWith(targetNorm.slice(0, 28)) && (h.magnetUrl || h.infoHash));
+                        if (exact) {
+                            const mag = exact.magnetUrl && exact.magnetUrl.startsWith('magnet:')
+                                ? exact.magnetUrl
+                                : (exact.infoHash ? `magnet:?xt=urn:btih:${exact.infoHash.toLowerCase()}&dn=${encodeURIComponent(title)}` : null);
+                            if (mag) {
+                                if (typeof charts.cacheMagnet === 'function') charts.cacheMagnet(infoUrl, mag);
+                                return mag;
+                            }
+                        }
+                    }
+                } catch (_) { /* fall through to solver */ }
+            }
+            return charts.resolveMagnetFromInfoUrl(infoUrl);
+        }
+        return null;
+    };
+
     app.post('/api/torrents/resolve', ...guard, async (req, res) => {
         res.set('Cache-Control', 'private, no-store');
         try {
             const b = req.body || {};
             const title = String(b.title || 'Media').slice(0, 200);
-            let magnet = null;
-            if (typeof b.magnetUrl === 'string' && b.magnetUrl.startsWith('magnet:')) {
-                magnet = b.magnetUrl;
-            } else if (typeof b.infoHash === 'string' && /^[a-f0-9]{40}$/i.test(b.infoHash)) {
-                magnet = `magnet:?xt=urn:btih:${b.infoHash.toLowerCase()}&dn=${encodeURIComponent(title)}`;
-            } else if (typeof b.downloadUrl === 'string' && b.downloadUrl.length > 0) {
-                magnet = await prowlarr.resolveMagnet(b.downloadUrl);
-            } else if (typeof b.infoUrl === 'string' && b.infoUrl.length > 0 && charts && charts.configured()) {
-                magnet = await charts.resolveMagnetFromInfoUrl(b.infoUrl);
-            }
+            const magnet = await resolveReleaseMagnet({
+                title,
+                magnetUrl: b.magnetUrl,
+                infoHash: b.infoHash,
+                downloadUrl: b.downloadUrl,
+                infoUrl: b.infoUrl,
+            });
             const parsed = parseMagnetDetails(magnet, b.infoHash);
             if (!parsed.infoHash) {
                 return res.status(422).json({ error: 'no_infohash', message: 'Could not resolve a playable torrent hash for this release.' });
@@ -299,16 +334,13 @@ function registerTorrentsRoutes(app, { prowlarr, charts, trending, settings, aut
             const episode = meta.episode !== undefined && meta.episode !== null ? Number(meta.episode) : null;
             const isPack = Boolean(b.isPack || (type === 'series' && season !== null && episode === null));
 
-            let magnet = null;
-            if (typeof b.magnetUrl === 'string' && b.magnetUrl.startsWith('magnet:')) {
-                magnet = b.magnetUrl;
-            } else if (typeof b.infoHash === 'string' && /^[a-f0-9]{40}$/i.test(b.infoHash)) {
-                magnet = `magnet:?xt=urn:btih:${b.infoHash.toLowerCase()}&dn=${encodeURIComponent(title)}`;
-            } else if (typeof b.downloadUrl === 'string' && b.downloadUrl.length > 0) {
-                magnet = await prowlarr.resolveMagnet(b.downloadUrl);
-            } else if (typeof b.infoUrl === 'string' && b.infoUrl.length > 0 && charts && charts.configured()) {
-                magnet = await charts.resolveMagnetFromInfoUrl(b.infoUrl);
-            }
+            const magnet = await resolveReleaseMagnet({
+                title: String(b.title || title),
+                magnetUrl: b.magnetUrl,
+                infoHash: b.infoHash,
+                downloadUrl: b.downloadUrl,
+                infoUrl: b.infoUrl,
+            });
             if (!magnet) return res.status(422).json({ error: 'no_magnet', message: 'Release has no magnet link or torrent URL.' });
 
             const cfg = settings.get();

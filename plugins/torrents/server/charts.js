@@ -170,14 +170,31 @@ function createChartsClient({ chartsJson, solverUrl = '', fetchImpl = fetch, tim
         return [];
     }
 
+    const magnetCache = new Map();
+
+    const getCachedMagnet = (infoUrl) => (infoUrl ? magnetCache.get(String(infoUrl)) || null : null);
+    const cacheMagnet = (infoUrl, magnet) => {
+        if (infoUrl && magnet && String(magnet).startsWith('magnet:')) {
+            if (magnetCache.size > 500) {
+                const firstKey = magnetCache.keys().next().value;
+                magnetCache.delete(firstKey);
+            }
+            magnetCache.set(String(infoUrl), String(magnet));
+        }
+    };
+
     /** Only resolves detail URLs whose origin matches an operator-configured chart (SSRF guard). */
     async function resolveMagnetFromInfoUrl(infoUrl) {
         if (!infoUrl || typeof infoUrl !== 'string') return null;
+        const cached = getCachedMagnet(infoUrl);
+        if (cached) return cached;
         let parsed;
         try { parsed = new URL(infoUrl); } catch (_) { return null; }
         if (!allowedOrigins.has(parsed.origin)) return null;
-        const html = await fetchHtml(parsed.toString(), { timeout: 35000 });
-        return extractMagnetFromHtml(html);
+        const html = await fetchHtml(parsed.toString(), { timeout: 55000 });
+        const mag = extractMagnetFromHtml(html);
+        if (mag) cacheMagnet(infoUrl, mag);
+        return mag;
     }
 
     return {
@@ -185,6 +202,8 @@ function createChartsClient({ chartsJson, solverUrl = '', fetchImpl = fetch, tim
         charts,
         fetchChart,
         resolveMagnetFromInfoUrl,
+        getCachedMagnet,
+        cacheMagnet,
         allowedOrigins,
     };
 }

@@ -71,10 +71,16 @@ function register(ctx) {
         if (typeof timer.unref === 'function') timer.unref();
     };
     const warmTimer = setTimeout(async () => {
-        const missing = trending.getCategories().some((c) => !trending.readCache(c.id).updatedAt);
-        if (missing) {
-            ctx.log.info('Warming empty Popular/Trending charts...');
-            await trending.refreshAll({ force: true });
+        const missing = trending.getCategories().filter((c) => !trending.readCache(c.id).updatedAt);
+        if (missing.length) {
+            ctx.log.info(`Warming ${missing.length} empty chart(s): ${missing.map((m) => m.id).join(', ')}`);
+            for (const c of missing) {
+                try {
+                    await trending.refreshCategory(c.id);
+                } catch (e) {
+                    ctx.log.warn(`boot warm failed for ${c.id}:`, e.message);
+                }
+            }
         }
         scheduleNext();
     }, 10 * 1000);

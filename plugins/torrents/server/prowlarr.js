@@ -98,11 +98,30 @@ function createProwlarrClient({ url, apiKey, fetchImpl = fetch, timeoutMs = DEFA
         }
     }
 
+    let fastIdsCache = { ids: [], at: 0 };
+
+    /** Indexers without proxy tags (direct/fast, typically < 1.5 s). Cached for 10 min. */
+    async function fastIndexerIds() {
+        if (Date.now() - fastIdsCache.at < 10 * 60 * 1000 && fastIdsCache.ids.length) {
+            return fastIdsCache.ids;
+        }
+        try {
+            const list = await getJson('/api/v1/indexer', null, { timeout: 6000 });
+            const ids = Array.isArray(list)
+                ? list.filter((ix) => ix && ix.enable && (!Array.isArray(ix.tags) || ix.tags.length === 0)).map((ix) => ix.id)
+                : [];
+            fastIdsCache = { ids, at: Date.now() };
+            return ids;
+        } catch (_) {
+            return fastIdsCache.ids;
+        }
+    }
+
     /**
      * Query Prowlarr across enabled torrent indexers.
      * categories: array of Torznab category IDs (e.g. [2000] Movies, [5000] TV).
      */
-    async function search({ query = '', type = 'search', categories = [], limit = 100, offset = 0, indexerIds = [] } = {}) {
+    async function search({ query = '', type = 'search', categories = [], limit = 100, offset = 0, indexerIds = [], timeout = 45000 } = {}) {
         const params = {
             query: String(query || '').trim(),
             type,
@@ -111,7 +130,7 @@ function createProwlarrClient({ url, apiKey, fetchImpl = fetch, timeoutMs = DEFA
             limit: Math.min(Math.max(Number(limit) || 100, 1), 200),
             offset: Math.max(Number(offset) || 0, 0),
         };
-        const data = await getJson('/api/v1/search', params, { timeout: 45000 });
+        const data = await getJson('/api/v1/search', params, { timeout });
         return Array.isArray(data) ? data : [];
     }
 
@@ -151,7 +170,7 @@ function createProwlarrClient({ url, apiKey, fetchImpl = fetch, timeoutMs = DEFA
         }
     }
 
-    return { configured, status, search, resolveMagnet, baseUrl };
+    return { configured, status, search, fastIndexerIds, resolveMagnet, baseUrl };
 }
 
 module.exports = { createProwlarrClient };
