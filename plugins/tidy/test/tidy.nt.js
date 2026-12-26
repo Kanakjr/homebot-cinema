@@ -120,6 +120,10 @@ test('organizes shows and films, keeps ids, matches and download records, and un
     assert.equal(t.downloads.downloads.r1.filePath, path.join(t.base, L, 'Lost (2004) - S03E02 - What Who-Why - Exposé (1080p BluRay x265).mkv'));
     assert.equal(t.downloads.downloads.r1.downloadDir, path.join(t.base, L));
 
+    const listed = (await t.downloads.listDownloads()).completed.map((d) => d.id); // gone from Transmission, file still found
+    assert.deepEqual(listed, ['r1']);
+    assert.ok(t.downloads.downloads.r1.filePath.startsWith(path.join(t.base, L)));
+
     const strip = (rows) => rows.map((r) => ({ ...r, path: null }));
     assert.deepEqual(strip(t.rows()), strip(rowsBefore));
     const moved = t.rows();

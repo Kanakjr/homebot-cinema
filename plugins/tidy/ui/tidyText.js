@@ -2,7 +2,7 @@
 // Plugin "tidy": wording for the Tidy up page. Pure functions.
 
 const REASONS = {
-    in_transmission: 'Transmission still holds these files. Remove it there first and keep the files.',
+    in_transmission: 'Transmission still holds these files. In Transmission, use Remove (not Trash data and remove), then check again.',
     not_identified: 'Not matched to a title yet. Use Identify on its page in the server library.',
     busy: 'Still being written or converted. Try again later.',
     unreadable: 'Holds a link or a folder that cannot be read.',
