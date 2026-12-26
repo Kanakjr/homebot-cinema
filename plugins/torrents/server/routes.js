@@ -3,7 +3,6 @@
 // All routes sit behind the core login gate; search/browse/grab also enforce active profile + non-kid guard.
 
 const { normalizeResult, dedupeReleases, sortReleases } = require('./grouping');
-const { CATEGORY_FEEDS } = require('./trending');
 
 const CATEGORY_MAP = {
     all: [],
@@ -55,7 +54,7 @@ function sanitizeReleaseOut(r) {
     };
 }
 
-function registerTorrentsRoutes(app, { prowlarr, trending, settings, auth, downloadsManager, db, log }) {
+function registerTorrentsRoutes(app, { prowlarr, charts, trending, settings, auth, downloadsManager, db, log }) {
     const notKids = (req, res, next) => (req.profile && (req.profile.is_kid || req.profile.isKid) ? res.status(403).json({ error: 'kids_restricted' }) : next());
     const guard = auth.requireProfile ? [auth.requireProfile, notKids] : [notKids];
     const adminGuard = [auth.requireAdmin];
@@ -107,16 +106,18 @@ function registerTorrentsRoutes(app, { prowlarr, trending, settings, auth, downl
     app.get('/api/torrents/trending', ...guard, async (req, res) => {
         res.set('Cache-Control', 'private, no-store');
         try {
-            const category = String(req.query.category || 'movies').toLowerCase();
-            if (!CATEGORY_FEEDS[category]) return res.status(400).json({ error: 'invalid_category' });
-            const cached = trending.readCache(category);
+            const cats = trending.getCategories();
+            const requested = String(req.query.category || (cats[0] && cats[0].id) || 'movies').toLowerCase();
+            if (!trending.hasCategory(requested)) return res.status(400).json({ error: 'invalid_category' });
+            const active = cats.find((c) => c.id === requested);
+            const cached = trending.readCache(requested);
             res.json({
-                category,
-                label: CATEGORY_FEEDS[category].label,
-                categories: Object.entries(CATEGORY_FEEDS).map(([id, f]) => ({ id, label: f.label })),
+                category: requested,
+                label: active ? active.label : requested,
+                categories: cats,
                 updatedAt: cached.updatedAt,
                 refreshing: trending.isRefreshing(),
-                configured: prowlarr.configured(),
+                configured: prowlarr.configured() || (charts && charts.configured()),
                 items: cached.items,
             });
         } catch (e) { fail(res, e); }
@@ -244,6 +245,8 @@ function registerTorrentsRoutes(app, { prowlarr, trending, settings, auth, downl
                 magnet = `magnet:?xt=urn:btih:${b.infoHash.toLowerCase()}&dn=${encodeURIComponent(title)}`;
             } else if (typeof b.downloadUrl === 'string' && b.downloadUrl.length > 0) {
                 magnet = await prowlarr.resolveMagnet(b.downloadUrl);
+            } else if (typeof b.infoUrl === 'string' && b.infoUrl.length > 0 && charts && charts.configured()) {
+                magnet = await charts.resolveMagnetFromInfoUrl(b.infoUrl);
             }
             if (!magnet) return res.status(422).json({ error: 'no_magnet', message: 'Release has no magnet link or torrent URL.' });
 

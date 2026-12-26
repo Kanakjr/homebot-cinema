@@ -50,6 +50,7 @@ const ReleasesList = ({ items, meta, compact = false, onQueued }) => {
                 indexer: r.indexer,
                 magnetUrl: r.magnetUrl,
                 downloadUrl: r.downloadUrl,
+                infoUrl: r.infoUrl,
                 infoHash: r.infoHash,
                 isPack: !!p.isPack,
                 meta: targetMeta,
@@ -92,7 +93,7 @@ const ReleasesList = ({ items, meta, compact = false, onQueued }) => {
                             <button
                                 type="button"
                                 className={done ? styles['btn-done'] : styles['btn-queue']}
-                                disabled={isBusy || done || (!r.magnetUrl && !r.downloadUrl && !r.infoHash)}
+                                disabled={isBusy || done || (!r.magnetUrl && !r.downloadUrl && !r.infoHash && !r.infoUrl)}
                                 onClick={() => queue(r)}
                             >
                                 {done ? 'Queued' : (isBusy ? 'Queuing…' : 'Queue')}

@@ -1,7 +1,8 @@
 'use strict';
-// Plugin "torrents": Prowlarr-backed multi-indexer search, season packs, and swarm-ranked Popular / Trending charts.
+// Plugin "torrents": Prowlarr-backed multi-indexer search, season packs, and Popular / Trending charts.
 
 const { createProwlarrClient } = require('./prowlarr');
+const { createChartsClient } = require('./charts');
 const { createSettingsStore } = require('./settings');
 const { createTrendingService } = require('./trending');
 const { registerTorrentsRoutes } = require('./routes');
@@ -29,9 +30,14 @@ function register(ctx) {
     ctx.db.migrate(MIGRATIONS);
 
     const prowlarr = createProwlarrClient({ url, apiKey });
+    const charts = createChartsClient({
+        chartsJson: ctx.config.get('TORRENTS_CHARTS_JSON', ''),
+        solverUrl: ctx.config.get('TORRENTS_SOLVER_URL', ''),
+    });
     const settings = createSettingsStore({ raw: ctx.db.raw, config: ctx.config });
     const trending = createTrendingService({
         prowlarr,
+        charts,
         raw: ctx.db.raw,
         settings,
         tmdb: ctx.services.tmdb,
@@ -43,6 +49,7 @@ function register(ctx) {
 
     registerTorrentsRoutes(ctx.app, {
         prowlarr,
+        charts,
         trending,
         settings,
         auth: ctx.auth,
@@ -51,7 +58,8 @@ function register(ctx) {
         log: ctx.log,
     });
 
-    // Warm the trending cache after boot and refresh periodically when no playback is active.
+    // Warm any empty chart cache right away (even during the 10-minute boot quiet window).
+    // Scheduled refreshes (default every 6 hours) respect activity.busy().
     let timer = null;
     const scheduleNext = () => {
         if (timer) clearTimeout(timer);
@@ -63,16 +71,16 @@ function register(ctx) {
         if (typeof timer.unref === 'function') timer.unref();
     };
     const warmTimer = setTimeout(async () => {
-        const cached = trending.readCache('movies');
-        if (!cached.updatedAt) {
-            ctx.log.info('Warming Popular/Trending cache from Prowlarr...');
-            await trending.refreshAll({ force: false });
+        const missing = trending.getCategories().some((c) => !trending.readCache(c.id).updatedAt);
+        if (missing) {
+            ctx.log.info('Warming empty Popular/Trending charts...');
+            await trending.refreshAll({ force: true });
         }
         scheduleNext();
-    }, 20 * 1000);
+    }, 10 * 1000);
     if (typeof warmTimer.unref === 'function') warmTimer.unref();
 
-    return { prowlarr, trending, settings };
+    return { prowlarr, charts, trending, settings };
 }
 
 module.exports = { register };

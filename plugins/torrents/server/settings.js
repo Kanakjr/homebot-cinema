@@ -22,7 +22,7 @@ function createSettingsStore({ raw, config }) {
         stagingDir: sanitizeDir(config.get('TORRENTS_STAGING_DIR', DEFAULT_STAGING), DEFAULT_STAGING),
         moviesDir: sanitizeDir(config.get('LIBRARY_MOVIES_DIR', DEFAULT_MOVIES), DEFAULT_MOVIES),
         tvDir: sanitizeDir(config.get('LIBRARY_TV_DIR', DEFAULT_TV), DEFAULT_TV),
-        refreshMinutes: Math.max(15, Math.min(1440, config.int('TORRENTS_REFRESH_MINUTES', 90))),
+        refreshMinutes: Math.max(15, Math.min(1440, config.int('TORRENTS_REFRESH_MINUTES', 360))),
         minSeeders: Math.max(0, Math.min(500, config.int('TORRENTS_MIN_SEEDERS', 2))),
     };
 

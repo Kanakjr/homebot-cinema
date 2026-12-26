@@ -61,11 +61,13 @@ const EP_SINGLE_RE = [
     /\b(\d{1,2})x(\d{2,3})\b/i,
     /\bSeason[ ._-]?(\d{1,2})[ ._-]*(?:Episode|Ep)[ ._-]?(\d{1,3})\b/i,
 ];
+const TRAILING_EP_RE = /\s+[-–—]\s+(\d{1,3})(?:\s|$)/;
 const SEASON_ONLY_RE = [
     /\bS(\d{1,2})\b(?![ ._-]?E\d)/i,
     /\bSeason[ ._-]?(\d{1,2})\b/i,
 ];
 const COMPLETE_RE = /\b(complete|full[ ._-]?season|complete[ ._-]?series|season[ ._-]?pack|batch|boxset|box[ ._-]?set|trilogy|collection|anthology)\b/i;
+const EXTRA_CUT_RE = /\b(proper|repack|internal|extended|unrated|remastered|imax|hybrid|uncut|directors[ ._-]?cut|esub|hcsub|subbed|dubbed|dual[ ._-]?audio|multi[ ._-]?lang|multi|10bit|8bit|hdr|hdr10|dv|dovi|dolby|atmos|truehd|ddp\d?|ac3|aac|dts|flac|opus|mp4|mkv|avi|v[23]|hq|pre|h[ .]?264|h[ .]?265|x264|x265|hevc|av1)\b/i;
 const YEAR_RE = /(?:^|[\s([.\-_])((?:19|20)\d{2})(?=$|[\s)\].\-_])/g;
 
 function normalizeText(raw) {
@@ -216,12 +218,24 @@ function parseRelease(rawTitle, categoryIds = []) {
     const hasEnglish = /\b(english|eng)\b/i.test(s);
     const isForeign = languages.length > 0 || (catIsForeign && !hasEnglish);
 
+    if (!season && episode === null) {
+        const te = TRAILING_EP_RE.exec(s);
+        if (te && te.index > 3) {
+            episode = Number(te[1]);
+            cutAt = Math.min(cutAt, te.index);
+        }
+    }
+
     const completeMatch = COMPLETE_RE.exec(s);
     if (completeMatch && completeMatch.index > 0 && !season && !yearIdx) {
         cutAt = Math.min(cutAt, completeMatch.index);
     }
+    const extraCut = EXTRA_CUT_RE.exec(s);
+    if (extraCut && extraCut.index > 2) {
+        cutAt = Math.min(cutAt, extraCut.index);
+    }
     const langMatch = languages.length ? FOREIGN_LANGS.find(([l]) => l === languages[0])[1].exec(s) : null;
-    if (langMatch && langMatch.index > 2 && cutAt === s.length) {
+    if (langMatch && langMatch.index > 2) {
         cutAt = Math.min(cutAt, langMatch.index);
     }
 

@@ -12,7 +12,7 @@ const AdminTorrents = ({ onError }) => {
         stagingDir: '/downloads/cinema',
         moviesDir: '/Movies',
         tvDir: '/TV',
-        refreshMinutes: 90,
+        refreshMinutes: 360,
         minSeeders: 2,
     });
     const [saving, setSaving] = React.useState(false);

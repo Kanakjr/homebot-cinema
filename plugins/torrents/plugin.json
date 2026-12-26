@@ -8,6 +8,8 @@
         { "name": "PROWLARR_URL", "required": true, "description": "Internal URL of your Prowlarr instance (e.g. http://prowlarr:9696)." },
         { "name": "PROWLARR_API_KEY", "required": true, "description": "API key from Prowlarr Settings > General." },
         { "name": "TORRENTS_STAGING_DIR", "description": "Staging folder for finished downloads before organization (default /downloads/cinema)." },
-        { "name": "TORRENTS_REFRESH_MINUTES", "description": "How often to refresh cached Popular/Trending charts (default 90)." }
+        { "name": "TORRENTS_REFRESH_MINUTES", "description": "How often to refresh cached Popular/Trending charts (default 360 = 6 hours)." },
+        { "name": "TORRENTS_CHARTS_JSON", "description": "Optional JSON array of weekly chart feeds ([{ id, label, url, type, foreignOnly, source }])." },
+        { "name": "TORRENTS_SOLVER_URL", "description": "Optional FlareSolverr/Byparr-compatible solver URL (e.g. http://byparr:8191/v1) for chart fetching." }
     ]
 }
