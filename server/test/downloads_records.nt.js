@@ -157,3 +157,19 @@ test('a conversion is skipped when it would leave the drive nearly full', () => 
     assert.equal(s.manager.remuxingJobs.size, 0);
     assert.equal(started, 0);
 });
+
+test('a requested download folder outside the media roots is not created', async () => {
+    const { base, movies, manager, state } = setup();
+    state.addResults = [{ id: 1, hashString: 'a' }, { id: 2, hashString: 'b' }];
+    const outside = path.join(base, 'elsewhere', 'new');
+    fs.symlinkSync(base, path.join(movies, 'link'));
+    const bad = await manager.addDownload({ magnet: 'magnet:?a', downloadDir: outside });
+    const linked = await manager.addDownload({ magnet: 'magnet:?b', downloadDir: path.join(movies, 'link', 'other') });
+    assert.deepEqual([bad.downloadDir, linked.downloadDir], ['/downloads/complete', '/downloads/complete']);
+    assert.equal(fs.existsSync(path.join(base, 'elsewhere')), false);
+    assert.equal(fs.existsSync(path.join(base, 'other')), false);
+    state.addResults = [{ id: 3, hashString: 'c' }];
+    const inside = path.join(movies, 'staging', 'cinema');
+    assert.equal((await manager.addDownload({ magnet: 'magnet:?c', downloadDir: inside })).downloadDir, inside);
+    assert.ok(fs.existsSync(inside));
+});

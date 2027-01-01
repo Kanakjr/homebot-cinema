@@ -160,11 +160,14 @@ class DownloadsManager {
         let downloadDir = '/downloads/complete';
         if (requestedDir && typeof requestedDir === 'string' && requestedDir.startsWith('/')) {
             const normDir = path.posix.normalize(requestedDir).replace(/\/+$/, '');
-            try {
-                fs.mkdirSync(normDir, { recursive: true });
-            } catch (_) {}
-            if (isInsideRoots(normDir)) {
-                downloadDir = normDir;
+            // checked before anything is created: the nearest folder that exists (links resolved) must be inside the roots
+            let existing = normDir || '/';
+            while (!fs.existsSync(existing) && path.dirname(existing) !== existing) existing = path.dirname(existing);
+            if (isInsideRoots(existing)) {
+                try {
+                    fs.mkdirSync(normDir, { recursive: true });
+                } catch (_) {}
+                if (isInsideRoots(normDir)) downloadDir = normDir;
             }
         } else if (type === 'movie' && fs.existsSync(this.moviesDir)) {
             downloadDir = this.moviesDir;
