@@ -91,7 +91,7 @@ Pure helpers come from **`server/sdk.js`** (also available as **`ctx.sdk`**), th
 `require`. Private plugins in `data/plugins/` must use `ctx.sdk`, because no relative path reaches core from there: `chooseRelease`,
 `queueRelease`, `cleanStream`, `normalizeScope`, `scopeLabel`, `kidSafe`, `TMDB_MAX_PAGE`, `parseHistory`, `profileHistory`, `mergePlays`, `profilePlays`,
 `savedItems`, `saveItem`,
-`isInsideRoots`, `mediaRoots`, `parseName`, `parseMediaPath`, `normTitle`, `isVideoFile`, `evaluateQuality`, `pickBestQuality`, `parseStreamInfo`. Need something else? Add it to the SDK in the same change.
+`asyncRoute` (wraps an async route handler that has no try), `isInsideRoots`, `mediaRoots`, `parseName`, `parseMediaPath`, `normTitle`, `isVideoFile`, `evaluateQuality`, `pickBestQuality`, `parseStreamInfo`. Need something else? Add it to the SDK in the same change.
 
 ### Hooks (`server/plugins/hooks.js`)
 
