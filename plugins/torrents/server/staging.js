@@ -159,9 +159,9 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
             // If a torrent created a subfolder inside stagingDir, walk that subfolder only (never all of stagingDir).
             const relFromStaging = path.relative(cfg.stagingDir, rootCandidate);
             const firstSeg = relFromStaging.split(path.sep)[0];
-            const scanTarget = firstSeg && firstSeg !== '..' && !firstSeg.startsWith('.')
-                ? path.join(cfg.stagingDir, firstSeg)
-                : rootCandidate;
+            if (firstSeg === '..') continue; // no longer in staging
+            // directly in stagingDir (a pack of one file): that file, never the whole of stagingDir
+            const scanTarget = firstSeg && !firstSeg.startsWith('.') ? path.join(cfg.stagingDir, firstSeg) : rec.filePath;
             const files = walkFiles(scanTarget);
             const actions = files.map((f) => buildTargetForFile(rec, f, cfg));
             items.push({

@@ -211,3 +211,16 @@ for (const held of [true, false]) {
         assert.deepEqual(listed.completed.map((d) => d.filePath), [target]);
     });
 }
+
+test('a pack file lying directly in staging organizes that file only', async (t) => {
+    const f = moveFixture(t, { type: 'series', title: 'A Show', isPack: true, year: null });
+    const mine = path.join(f.stagingDir, 'A.Show.S01E01.mkv');
+    const other = path.join(f.stagingDir, 'Other.Download.mkv');
+    fs.writeFileSync(mine, 'x');
+    fs.writeFileSync(other, 'x');
+    const svc = f.svc(mine);
+    assert.deepEqual(svc.planStaged().items[0].moves.map((m) => m.from), [mine]);
+    await svc.organize();
+    assert.ok(fs.existsSync(other));
+    assert.equal(fs.existsSync(mine), false);
+});
