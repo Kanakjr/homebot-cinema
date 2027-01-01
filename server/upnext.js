@@ -268,8 +268,9 @@ function createUpNext({ raw, fetchImpl = fetch, now = Date.now, concurrency = 6 
 
 function registerUpNextRoutes(app, { upnext, requireProfile }) {
     app.get('/api/upnext/continue', requireProfile, async (req, res) => {
-        const ids = String(req.query.ids || '').split(',').map((s) => s.trim()).filter(Boolean);
         try {
+            // inside the try: ?ids[toString]=1 throws on String()
+            const ids = String(req.query.ids || '').split(',').map((s) => s.trim()).filter(Boolean);
             res.json({ items: await upnext.continueFor(req.profile.id, ids) });
         } catch (e) {
             console.error('[UpNext]', e);
