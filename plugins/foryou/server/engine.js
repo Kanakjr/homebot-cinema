@@ -410,8 +410,9 @@ function buildRows({
 
     const pushRow = (id, kind, title, subtitle, list, { seedId = null, allowSmall = false } = {}) => {
         if (rows.length >= maxRows || seenRowIds.has(id)) return false;
+        // before diversify: it marks what it picks as shown, which a row that is dropped must not do
+        if (list.length < (allowSmall ? 1 : minItems)) return false;
         const diversified = diversify(list, { limit: perRow, globalSeen });
-        if (diversified.length < (allowSmall ? 1 : minItems)) return false;
         seenRowIds.add(id);
         rows.push({
             id,

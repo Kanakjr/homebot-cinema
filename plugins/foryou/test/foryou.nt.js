@@ -394,3 +394,11 @@ test('cache rows too old to be served are dropped, so exclude lists do not pile 
     store.setCache('1:0:board:all:0:tt3', 'f', {}, 1000);
     assert.deepEqual(keys(), ['1:0:board:all:0:tt2', '1:0:board:all:0:tt3']);
 });
+
+test('a row dropped for being too small does not count its titles as already shown', () => {
+    const T = (n, rating, genres) => ({ id: `tt000000${n}`, type: 'movie', name: `T${n}`, poster: 'p', rating, votes: 6000, genres, genreIds: [] });
+    const drama = [{ id: 18, name: 'Drama' }];
+    const { rows } = buildRows({ pool: [T(1, 9, drama), T(2, 9, drama), T(3, 8.5, []), T(4, 8.5, [])] });
+    assert.ok(!rows.some((r) => r.id === 'genre:Drama'), 'two titles are too few for a row');
+    assert.deepEqual(rows.find((r) => r.id === 'critics').items[0].genres, ['Drama']);
+});
