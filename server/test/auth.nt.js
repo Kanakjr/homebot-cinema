@@ -163,3 +163,19 @@ test('an AUD listed in both settings stays limited to its path; a bad entry open
     assert.equal(out.status, 401);
     assert.deepEqual(parsePathAuds('a=/api/mcp, b=/, c=/api, d, =/api/mcp, e=/api/x=y'), [{ aud: 'a', path: '/api/mcp' }]);
 });
+
+test('a failed login write still refuses a disabled login, lets the others in, and fails closed when unreadable', async () => {
+    const { db, auth, sign } = await setup();
+    const req = async (email) => reqWith({ 'cf-access-jwt-assertion': await sign({ email }) });
+    db.touchLogin('off@example.com');
+    db.raw.prepare('UPDATE logins SET disabled = 1 WHERE email = ?').run('off@example.com');
+    db.touchLogin = () => { throw new Error('database or disk is full'); };
+    const off = await run(auth.requireLogin, await req('off@example.com'));
+    assert.equal(off.status, 403);
+    assert.equal(off.nextCalled, false);
+    assert.ok((await run(auth.requireLogin, await req('member@example.com'))).nextCalled);
+    db.loginDisabled = () => { throw new Error('disk I/O error'); };
+    const broken = await run(auth.requireLogin, await req('member@example.com'));
+    assert.equal(broken.status, 503);
+    assert.equal(broken.nextCalled, false);
+});

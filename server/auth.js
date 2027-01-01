@@ -124,12 +124,21 @@ function createAuth({ db, env = process.env, jwks } = {}) {
         const access = await verifiedAccess(req);
         if (!access) return res.status(401).json({ error: 'unauthorized' });
         const { email, boundTo } = access;
+        let disabled = false;
         try {
             const row = db ? db.touchLogin(email) : null;
-            if (row && row.disabled) return res.status(403).json({ error: 'login_disabled' });
+            disabled = !!(row && row.disabled);
         } catch (e) {
+            // a failed write (disk full, locked) must not sign everyone out, nor let a disabled login in
             console.error('[Auth] touchLogin failed:', e.message);
+            try {
+                disabled = db.loginDisabled(email);
+            } catch (readError) {
+                console.error('[Auth] login check failed:', readError.message);
+                return res.status(503).json({ error: 'login_check_failed' });
+            }
         }
+        if (disabled) return res.status(403).json({ error: 'login_disabled' });
         // Admin needs an admin email AND (when an admin-profile gate is set) the unlocked owner profile.
         let isAdmin = isAdminEmail(email);
         if (isAdmin && profileGate) {

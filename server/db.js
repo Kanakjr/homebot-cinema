@@ -225,11 +225,15 @@ function openDb(dataPath, filename = 'cinema.db') {
         return steps.length;
     };
 
+    const loginFlag = db.prepare('SELECT disabled FROM logins WHERE email = ?');
+
     return {
         raw: db,
         migratePlugin,
         schemaVersion: () => db.prepare('PRAGMA user_version').get().user_version,
         touchLogin: (email) => upsertLogin.get(email, now(), now()),
+        // read-only, for when touchLogin cannot write
+        loginDisabled: (email) => !!(loginFlag.get(email) || {}).disabled,
         audit: (email, profileId, action, payload) =>
             insertAudit.run(now(), email || null, profileId || null, action, payload == null ? null : JSON.stringify(payload)),
         close: () => db.close(),
