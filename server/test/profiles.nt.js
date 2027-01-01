@@ -269,3 +269,15 @@ test('PIN change and remove count wrong current PINs and honour the lockout', as
     assert.equal((await t.call('POST', `/api/profiles/${p.id}/unlock`, { body: { pin: '1234' } })).status, 429);
     t.close();
 });
+
+test('legacy import: a damaged file is skipped, the others still become profiles', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const dataPath = fs.mkdtempSync(path.join(require('os').tmpdir(), 'legacy-'));
+    fs.mkdirSync(path.join(dataPath, 'users'));
+    fs.writeFileSync(path.join(dataPath, 'users', 'a@example.com.json'), '{"lib');
+    fs.writeFileSync(path.join(dataPath, 'users', 'b@example.com.json'), '{"email":"b@example.com"}');
+    const { importUsers } = require('../migrate_users');
+    const r = importUsers({ raw: require('../db').openDb(':memory:', ':memory:').raw, dataPath });
+    assert.deepEqual([r.created, r.skipped], [1, 1]);
+});

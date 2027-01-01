@@ -18,10 +18,14 @@ function importUsers({ raw, dataPath, ownerName, adminEmails = [], avatarFor = (
     let created = 0;
     let existing = 0;
     let blobs = 0;
+    let skipped = 0;
     raw.exec('BEGIN');
     try {
         files.forEach((f, i) => {
-            const data = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
+            // one damaged file must not lose everyone else's library: the import is not tried again once a profile exists
+            let data = null;
+            try { data = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch (_) { /* counted below */ }
+            if (!data || typeof data !== 'object') { skipped++; return; }
             const email = String(data.email || f.replace(/\.json$/, '')).toLowerCase();
             let row = find.get(email);
             if (row) {
@@ -41,7 +45,7 @@ function importUsers({ raw, dataPath, ownerName, adminEmails = [], avatarFor = (
         raw.exec('ROLLBACK');
         throw e;
     }
-    return { created, existing, blobs, files: files.length };
+    return { created, existing, blobs, skipped, files: files.length };
 }
 
 module.exports = { importUsers, displayName };

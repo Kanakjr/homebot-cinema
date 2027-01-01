@@ -31,6 +31,7 @@ function registerProfileRoutes(app, { db, secret, dataPath, ownerName = '', admi
                 avatarFor: presetAt,
             });
             if (r.created) console.info(`[Profiles] imported ${r.created} legacy user(s) as profiles`);
+            if (r.skipped) console.error(`[Profiles] ${r.skipped} legacy user file(s) could not be read and were skipped`);
         } catch (e) {
             console.error('[Profiles] legacy import failed:', e.message);
         }
