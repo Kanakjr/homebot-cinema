@@ -69,3 +69,20 @@ test('tiering plan fails closed when Transmission cannot be asked, and writes th
         assert.ok(fs.existsSync(path.join(r.planDir, 'Movies.txt')));
     } finally { srv.close(); }
 });
+
+test('tiering plan lists a movie that a profile finished', async () => {
+    const db = require('../../../server/db').openDb(':memory:', ':memory:');
+    const dir = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'tier-'));
+    db.raw.exec("INSERT INTO profiles (id, name, created_at) VALUES (1, 'P', 'x')");
+    db.raw.exec("INSERT INTO media_items (id, type, imdb_id, title, added_at) VALUES (1, 'movie', 'tt1', 'Film', 'x')");
+    db.raw.exec("INSERT INTO media_files (media_item_id, path, mtime, added_at) VALUES (1, '/Movies/Film/film.mkv', 0, 'x')");
+    const item = { _id: 'tt1', type: 'movie', name: 'Film', state: { lastWatched: '2026-01-01T00:00:00Z', timesWatched: 1 } };
+    db.raw.prepare("INSERT INTO profile_blobs (profile_id, key, json, updated_at) VALUES (1, 'library', ?, 'x')").run(JSON.stringify({ items: { tt1: item } }));
+    const r = await require('../server').buildTieringPlan({
+        raw: db.raw, outDir: dir, sentinel: {},
+        library: { coldRootList: () => [], roots: { movie: '/Movies', series: '/TV' } },
+        downloads: { transmission: { getTorrents: async () => [] } },
+    });
+    assert.equal(r.count, 1);
+    require('fs').rmSync(dir, { recursive: true, force: true });
+});
