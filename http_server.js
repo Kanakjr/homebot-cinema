@@ -61,7 +61,8 @@ const hooks = createHooks();
 
 
 // Keep-alive agent for upstream connections to the Stremio streaming server
-const upstreamAgent = new http.Agent({ keepAlive: true, maxSockets: 64 });
+const streamProxy = require('./server/stream_proxy');
+const upstreamAgent = streamProxy.createUpstreamAgent();
 
 // Public trackers used to kick-start torrents that arrive without any announce list
 const DEFAULT_TRACKERS = (process.env.DEFAULT_TRACKERS ||
@@ -230,7 +231,7 @@ app.use(streamingPaths, async (req, res) => {
     const headers = { ...req.headers };
     delete headers.host;
 
-    const proxyReq = http.request({
+    streamProxy.forward(req, res, {
         agent: upstreamAgent,
         hostname: STREMIO_SERVER_HOST,
         port: STREMIO_SERVER_PORT,
@@ -253,33 +254,12 @@ app.use(streamingPaths, async (req, res) => {
             responseHeaders['vary'] = responseHeaders['vary'] ? `${responseHeaders['vary']}, Origin` : 'Origin';
         }
         res.writeHead(proxyRes.statusCode, responseHeaders);
-        proxyRes.on('error', () => res.destroy());
         proxyRes.pipe(res, { end: true });
         if (watch) {
             watch.response(proxyRes.statusCode);
             proxyRes.once('data', watch.firstData);
         }
     });
-
-    // Abort the upstream request when the browser goes away (seek, tab close)
-    let clientGone = false;
-    res.on('close', () => {
-        if (!res.writableFinished) {
-            clientGone = true;
-            proxyReq.destroy();
-        }
-    });
-
-    proxyReq.on('error', (err) => {
-        // our own abort after the viewer left shows up as "socket hang up"/ECONNRESET: expected, not an error
-        if (clientGone) return;
-        console.error('[Streaming Proxy Error]:', err.message);
-        if (!res.headersSent) {
-            res.status(502).json({ error: 'Streaming server unavailable', details: err.message });
-        }
-    });
-
-    req.pipe(proxyReq, { end: true });
 });
 
 // Parse JSON request bodies up to 10MB
