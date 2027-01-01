@@ -159,7 +159,11 @@ function createEngine({
                 r.buf = r.buf.subarray(Math.min(drop, r.buf.length));
                 r.bufStart += drop / BPS;
             }
-            if (job.eof) this.stopReader();
+            if (job.eof) {
+                this.stopReader();
+                // with no reader left the idle sweep skips this one, so the finished text is saved here
+                if (store) store.save(this.key, { cues: this.cues, ranges: this.ranges, language: this.detected });
+            }
             this.backpressure();
         }
 
