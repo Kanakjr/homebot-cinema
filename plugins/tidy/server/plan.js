@@ -230,7 +230,14 @@ async function planUnit({ root, name, isDir, rels, rows, episodeNames }) {
             target.set(r, { rel: to, kind: 'extra' });
             continue;
         }
-        if (isVideoFile(file) && SAMPLE_RE.test(r.slice(name.length)) && !rows.has(full(r)) && fs.statSync(full(r)).size < MAX_SAMPLE_BYTES) { junk(); continue; }
+        if (isVideoFile(file) && SAMPLE_RE.test(r.slice(name.length)) && !rows.has(full(r)) && fs.statSync(full(r)).size < MAX_SAMPLE_BYTES) {
+            // the only file of an episode is that episode ("... - The Sample.mkv"), not a sample of it
+            const { season, episode } = parseMediaPath(r, root.type);
+            const hasWhole = episode === null || videos.some(([v]) => { const row = rows.get(full(v)); return row && row.season === season && row.episode === episode; });
+            if (hasWhole) junk();
+            else left.push(full(r));
+            continue;
+        }
         if (JUNK_RE.test(file) || (IMAGE_RE.test(file) && !ARTWORK_RE.test(file))) { junk(); continue; }
         if (IMAGE_RE.test(file) && home && parts.length === 2) { target.set(r, { rel: `${home}/${file}`, kind: 'artwork' }); continue; }
         left.push(full(r));

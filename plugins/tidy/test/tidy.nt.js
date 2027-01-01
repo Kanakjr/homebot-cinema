@@ -239,3 +239,16 @@ test('names', () => {
     assert.equal(qualityTag('Film.2160p.DV.HDR10+.REMUX.BluRay', '2160p', 'hevc'), ' (2160p DV HDR10+ Remux BluRay HEVC)');
     assert.equal(qualityTag('Film', null, null), '');
 });
+
+test('an episode with "Sample" in its title is not trashed, a release sample is', async () => {
+    const dir = 'TV/Lost S03';
+    const s = await setup([
+        `${dir}/Lost (2004) - S03E01 - A Tale (1080p).mkv`,
+        [`${dir}/Lost (2004) - S03E02 - The Sample (1080p).mkv`, 12],
+        [`${dir}/Lost (2004) - S03E01 - sample.mkv`, 6],
+        [`${dir}/Sample/sample.mkv`, 6],
+    ]);
+    const moves = (await s.tidy.plan()).units.flatMap((u) => u.moves);
+    assert.deepEqual(moves.filter((m) => m.kind === 'junk').map((m) => path.relative(path.join(s.base, dir), m.from)).sort(),
+        ['Lost (2004) - S03E01 - sample.mkv', 'Sample/sample.mkv']);
+});

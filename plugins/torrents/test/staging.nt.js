@@ -256,3 +256,13 @@ test('a file that could not be placed leaves the download listed as not organize
     assert.ok(fs.existsSync(vid));
     assert.equal(svc.planStaged().items.length, 1);
 });
+
+test('a small episode with "Sample" in its title is organized, a release sample is not', (t) => {
+    const f = moveFixture(t, { type: 'series', title: 'A Show', isPack: true, year: null });
+    const first = f.put('A.Show.S01E01.mkv', 10);
+    f.put('A.Show.S01E01.sample.mkv', 3);
+    const titled = f.put('A.Show.S01E02.The.Sample.mkv', 10);
+    const item = f.svc(first).planStaged().items[0];
+    assert.ok(item.moves.some((m) => m.from === titled));
+    assert.deepEqual(item.junk.map((j) => path.basename(j.from)), ['A.Show.S01E01.sample.mkv']);
+});

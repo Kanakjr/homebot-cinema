@@ -103,9 +103,17 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
         return norm === root || norm.startsWith(`${root}/`);
     };
 
-    function buildTargetForFile(record, fileObj, cfg) {
+    const episodeKey = (name) => {
+        const p = parseName(name);
+        return p.episode === null || p.episode === undefined ? null : `${p.season}:${p.episode}`;
+    };
+
+    // whole: the episodes that have a video without "sample" in its name
+    function buildTargetForFile(record, fileObj, cfg, whole) {
         const base = path.basename(fileObj.rel);
-        const isSample = isVideoFile(base) && SAMPLE_RE.test(fileObj.rel) && fileObj.size < MAX_SAMPLE_BYTES;
+        // the only file of an episode is that episode ("... The.Sample.mkv"), not a sample of it
+        const key = episodeKey(base);
+        const isSample = isVideoFile(base) && SAMPLE_RE.test(fileObj.rel) && fileObj.size < MAX_SAMPLE_BYTES && (key === null || whole.has(key));
         if (isSample || JUNK_RE.test(base)) {
             return { action: 'junk', from: fileObj.full, to: null, reason: isSample ? 'sample' : 'junk' };
         }
@@ -181,7 +189,8 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
             // directly in stagingDir (a pack of one file): that file, never the whole of stagingDir
             const scanTarget = firstSeg && !firstSeg.startsWith('.') ? path.join(cfg.stagingDir, firstSeg) : rec.filePath;
             const files = walkFiles(scanTarget);
-            const actions = separate(files.map((f) => buildTargetForFile(rec, f, cfg)), files, scanTarget);
+            const whole = new Set(files.filter((f) => isVideoFile(f.rel) && !SAMPLE_RE.test(f.rel)).map((f) => episodeKey(path.basename(f.rel))));
+            const actions = separate(files.map((f) => buildTargetForFile(rec, f, cfg, whole)), files, scanTarget);
             items.push({
                 id: rec.id,
                 title: rec.title,
