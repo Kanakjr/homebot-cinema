@@ -226,7 +226,8 @@ test('routes: the base is per profile, loads a seed file once, and is not offere
     fs.mkdirSync(path.dirname(seed), { recursive: true });
     fs.writeFileSync(seed, JSON.stringify({ lanes: { minds: 1 } }));
 
-    const srv = app.listen(0);
+    const srv = app.listen(0, '127.0.0.1');
+    await require('node:events').once(srv, 'listening');
     try {
         const url = `http://127.0.0.1:${srv.address().port}/api/foryou/base`;
         const get = async () => (await fetch(url)).json();

@@ -32,7 +32,7 @@ async function boot() {
         listDownloads: async () => ({ active: [{ id: 'd1', title: 'X', progress: 0.5, rateDownload: 10, status: 'downloading' }], completed: [{}, {}] }),
     };
     registerAdminRoutes(app, { db, auth, library, downloadsManager, sentinel: { getMonitored: () => [{ imdbId: 'tt1' }] }, streamingStats: async () => ({ torrents: 1 }) });
-    const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+    const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
     const call = async (method, url, { body, email = 'admin@example.com' } = {}) => {
         const res = await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method, headers: { 'content-type': 'application/json', 'x-email': email }, body: body ? JSON.stringify(body) : undefined });
         return { status: res.status, json: await res.json().catch(() => null) };

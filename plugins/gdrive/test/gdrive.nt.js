@@ -40,7 +40,8 @@ test('provides cold roots to the core library through the library.roots hook', a
     await lib.scan();
     assert.deepEqual(lib.list().items.map((i) => i.title).sort(), ['Cloud Film', 'Local Film']);
 
-    const srv = app.listen(0);
+    const srv = app.listen(0, '127.0.0.1');
+    await require('node:events').once(srv, 'listening');
     try {
         const r = await (await fetch(`http://127.0.0.1:${srv.address().port}/api/gdrive/status`)).json();
         assert.deepEqual(r.roots, [{ path: path.join(base, 'Drive'), online: true }]);
@@ -57,7 +58,8 @@ test('tiering plan fails closed when Transmission cannot be asked, and writes th
         services: { library: lib, downloads: { transmission: { getTorrents: async () => torrents() } }, sentinel: { monitored: {} } },
     });
     register(ctx);
-    const srv = app.listen(0);
+    const srv = app.listen(0, '127.0.0.1');
+    await require('node:events').once(srv, 'listening');
     const url = `http://127.0.0.1:${srv.address().port}/api/gdrive/tiering/plan`;
     try {
         let r = await fetch(url, { method: 'POST' });

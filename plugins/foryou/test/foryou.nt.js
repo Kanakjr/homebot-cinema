@@ -269,7 +269,8 @@ test('routes: /rows caches per profile, /feedback updates taste & excludes, /ref
     register(testCtx, { now: () => Date.parse('2026-12-02T10:00:00Z') });
     assert.equal(disabled(), null);
 
-    const srv = app.listen(0);
+    const srv = app.listen(0, '127.0.0.1');
+    await require('node:events').once(srv, 'listening');
     try {
         const base = `http://127.0.0.1:${srv.address().port}`;
         const r1 = await (await fetch(`${base}/api/foryou/rows?scope=full`)).json();
@@ -340,7 +341,8 @@ test('routes: a saved title is not a watched one, and a title watched without sa
     Object.defineProperty(testCtx, 'auth', { value: { ...ctx.auth, requireProfile: (req, _res, next) => { req.profile = { id: 1, name: 'P', is_kid: 0 }; next(); } } });
     register(testCtx, { now: () => Date.parse('2026-12-02T10:00:00Z') });
     assert.equal(disabled(), null);
-    const srv = app.listen(0);
+    const srv = app.listen(0, '127.0.0.1');
+    await require('node:events').once(srv, 'listening');
     t.after(() => srv.close());
     const rows = async () => (await fetch(`http://127.0.0.1:${srv.address().port}/api/foryou/rows?scope=full`)).json();
     const picked = (res) => new Set(res.rows.flatMap((r) => r.items).map((i) => i.id));

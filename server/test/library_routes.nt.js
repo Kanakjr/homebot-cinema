@@ -31,7 +31,7 @@ async function boot() {
     });
     const requireAdmin = (req, res, next) => (req.login.isAdmin ? next() : res.status(403).json({ error: 'admin_only' }));
     registerLibraryRoutes(app, { library, db, requireAdmin, onFileDeleted: async (p) => { cleaned.push(p); } });
-    const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+    const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
     const call = async (method, url, { body, admin } = {}) => {
         const res = await fetch(`http://127.0.0.1:${server.address().port}${url}`, {
             method, headers: { 'content-type': 'application/json', ...(admin ? { 'x-admin': '1' } : {}) }, body: body ? JSON.stringify(body) : undefined,

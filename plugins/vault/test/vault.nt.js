@@ -217,7 +217,7 @@ async function boot({ admin = true } = {}) {
     process.env.MEDIA_ROOTS = saved === undefined ? '' : saved;
     if (saved === undefined) delete process.env.MEDIA_ROOTS;
     api.store.scan();
-    const srv = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+    const srv = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
     const url = (p) => `http://127.0.0.1:${srv.address().port}${p}`;
     const call = async (method, p, { body, token, as = 'owner@example.com', headers = {} } = {}) => {
         const res = await fetch(url(p), {
@@ -416,7 +416,7 @@ test('management: folders CRUD, file rename/move/bulk watched/bulk delete, setti
     const api = register(f.ctx, { timers: false, run: baseRun });
     if (saved === undefined) delete process.env.MEDIA_ROOTS; else process.env.MEDIA_ROOTS = saved;
     api.store.scan();
-    const srv = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+    const srv = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
     const call = async (method, p, { body, token } = {}) => {
         const res = await fetch(`http://127.0.0.1:${srv.address().port}${p}`, {
             method,

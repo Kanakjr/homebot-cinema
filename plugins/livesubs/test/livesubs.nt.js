@@ -11,7 +11,7 @@ const C = require('../server/cues');
 const { createEngine, ffmpegArgs } = require('../server/engine');
 
 const pcm = (sec) => Buffer.alloc(Math.round(sec * C.BYTES_PER_SEC));
-const tick = () => new Promise((r) => setTimeout(r, 60)); // generous: the engine hops through setImmediate and fake Whisper promises
+const tick = () => new Promise((r) => setTimeout(r, 200)); // generous: the engine hops through setImmediate and fake Whisper promises
 const QUIET = { warn: () => undefined };
 
 function fakeSpawn() {
@@ -190,7 +190,8 @@ test('engine: a Whisper error is reported in the status and retried', async () =
 });
 
 async function withServer(app, fn) {
-    const srv = app.listen(0);
+    const srv = app.listen(0, '127.0.0.1');
+    await require('node:events').once(srv, 'listening');
     try {
         return await fn(`http://127.0.0.1:${srv.address().port}`);
     } finally {

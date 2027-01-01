@@ -166,7 +166,8 @@ test('registerPlayRoutes handles HTTP requests and validation', async () => {
     };
     registerPlayRoutes(app, { resolver: fakeResolver, requireProfile });
 
-    const server = app.listen(0);
+    const server = app.listen(0, '127.0.0.1');
+    await require('node:events').once(server, 'listening');
     const { port } = server.address();
     try {
         // missing type

@@ -48,7 +48,8 @@ test('routes: validates input and caches results in SQLite', async () => {
         env: { MDBLIST_API_KEY: 'test-key' },
     });
     register(ctx);
-    const srv = app.listen(0);
+    const srv = app.listen(0, '127.0.0.1');
+    await require('node:events').once(srv, 'listening');
 
     try {
         const base = `http://127.0.0.1:${srv.address().port}`;
@@ -87,7 +88,8 @@ test('batch: an error answer that is not a list is not saved as "no rating"', as
     app.use(express.json());
     const { ctx } = fakeCtx({ id: 'mdblist', app, db: openDb(':memory:', ':memory:'), env: { MDBLIST_API_KEY: 'test-key' } });
     const api = register(ctx);
-    const srv = app.listen(0);
+    const srv = app.listen(0, '127.0.0.1');
+    await require('node:events').once(srv, 'listening');
     const realFetch = global.fetch;
     global.fetch = async (url, opts) => (String(url).startsWith('https://api.mdblist.com/')
         ? { ok: true, status: 200, json: async () => ({ error: 'API Limit Reached!' }) }
@@ -108,7 +110,8 @@ test('single lookup: an error answer is reported, not saved as "no rating"', asy
     const app = express();
     const { ctx } = fakeCtx({ id: 'mdblist', app, db: openDb(':memory:', ':memory:'), env: { MDBLIST_API_KEY: 'test-key' } });
     const api = register(ctx);
-    const srv = app.listen(0);
+    const srv = app.listen(0, '127.0.0.1');
+    await require('node:events').once(srv, 'listening');
     const realFetch = global.fetch;
     global.fetch = async (url, opts) => (String(url).startsWith('https://api.mdblist.com/')
         ? { ok: true, status: 200, json: async () => ({ error: 'API Limit Reached!' }) }

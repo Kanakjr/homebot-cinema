@@ -55,8 +55,8 @@ async function boot({ boundTo = '/api/homebot', link = {}, linked = true, key = 
     app.use(express.json());
     const f = fakeCtx({ id: 'homebot', app, db, services, plugins, env: { MCP_LOCAL_TOKEN: key }, login: { email: EMAIL, isAdmin: true, boundTo } });
     register(f.ctx, { now: () => NOW });
-    const server = app.listen(0);
-    await new Promise((r) => server.once('listening', r));
+    const server = app.listen(0, '127.0.0.1');
+    await require('node:events').once(server, 'listening');
     const ask = async (body) => {
         const r = await fetch(`http://127.0.0.1:${server.address().port}/api/homebot`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
         return { status: r.status, body: await r.json().catch(() => null) };

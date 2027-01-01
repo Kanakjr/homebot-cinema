@@ -33,7 +33,7 @@ async function boot({ ownerName = 'Owner', ownerPin = '1234' } = {}) {
     app.get('/api/admin/ping', auth.requireAdmin, (_req, res) => res.json({ ok: true }));
     const api = registerProfileRoutes(app, { db, secret: 's'.repeat(32), dataPath, ownerName, adminEmails: [ADMIN], presetDir: dataPath });
     if (api.adminProfileGate) auth.setAdminProfileGate(api.adminProfileGate);
-    const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+    const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
     const base = `http://127.0.0.1:${server.address().port}`;
     const jwt = (email) => new SignJWT({ email }).setProtectedHeader({ alg: 'RS256', kid: 'k1' })
         .setIssuer(`https://${TEAM}`).setAudience(AUD).setExpirationTime('5m').sign(privateKey);

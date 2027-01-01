@@ -24,7 +24,7 @@ async function boot({ probeMany } = {}) {
     app.use('/api', (req, _res, next) => { req.login = { email: 'u@example.com', isAdmin: req.headers['x-admin'] === '1' }; next(); });
     const requireAdmin = (req, res, next) => (req.login.isAdmin ? next() : res.status(403).json({ error: 'admin_only' }));
     registerGrabberRoutes(app, { store, requireAdmin, downloadsManager, db, probeMany });
-    const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+    const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
     const call = async (method, url, { body, admin } = {}) => {
         const res = await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method, headers: { 'content-type': 'application/json', ...(admin ? { 'x-admin': '1' } : {}) }, body: body ? JSON.stringify(body) : undefined });
         return { status: res.status, json: await res.json().catch(() => null) };

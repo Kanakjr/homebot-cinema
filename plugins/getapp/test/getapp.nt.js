@@ -9,13 +9,14 @@ const { register, listInstallers } = require('../server');
 const { renderPage, formatSize } = require('../server/page');
 const { fakeCtx } = require('../../../server/plugins/testing');
 
-function setup(files = {}) {
+async function setup(files = {}) {
     const app = express();
     const { ctx } = fakeCtx({ id: 'getapp', app, login: { email: 'friend@example.com', isAdmin: false } });
     const dir = ctx.dataDir();
     for (const [n, body] of Object.entries(files)) fs.writeFileSync(path.join(dir, n), body);
     register(ctx);
-    const srv = app.listen(0);
+    const srv = app.listen(0, '127.0.0.1');
+    await require('node:events').once(srv, 'listening');
     const base = `http://127.0.0.1:${srv.address().port}`;
     return { dir, base, close: () => srv.close() };
 }
@@ -33,7 +34,7 @@ test('lists only installers, newest first', () => {
 });
 
 test('page: download cards, signed-in email escaped, no-store', async () => {
-    const t = setup({ 'App-1.0-arm64.dmg': 'x'.repeat(2048) });
+    const t = await setup({ 'App-1.0-arm64.dmg': 'x'.repeat(2048) });
     try {
         const res = await fetch(`${t.base}/api/getapp/`);
         assert.equal(res.status, 200);
@@ -50,7 +51,7 @@ test('page: download cards, signed-in email escaped, no-store', async () => {
 });
 
 test('file route serves listed installers only, as no-store attachments', async () => {
-    const t = setup({ 'App.dmg': 'dmg-bytes', 'secret.txt': 'nope' });
+    const t = await setup({ 'App.dmg': 'dmg-bytes', 'secret.txt': 'nope' });
     try {
         const ok = await fetch(`${t.base}/api/getapp/file/App.dmg`);
         assert.equal(ok.status, 200);
@@ -64,7 +65,7 @@ test('file route serves listed installers only, as no-store attachments', async 
 });
 
 test('screenshot shown only when present', async () => {
-    const t = setup({});
+    const t = await setup({});
     try {
         assert.doesNotMatch(await (await fetch(`${t.base}/api/getapp/`)).text(), /class="shot"/);
         assert.equal((await fetch(`${t.base}/api/getapp/screenshot`)).status, 404);

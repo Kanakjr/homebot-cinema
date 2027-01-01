@@ -181,7 +181,8 @@ test('/api/plugins: users see active ids only; admins see reasons and env; toggl
     app.use((req, _res, next) => { req.login = login; next(); });
     const audits = [];
     registerPluginRoutes(app, { loader, dataFile, requireAdmin: (req, res, next) => (req.login.isAdmin ? next() : res.status(403).end()), audit: (...a) => audits.push(a), env: { ON_KEY: 'x' } });
-    const srv = app.listen(0);
+    const srv = app.listen(0, '127.0.0.1');
+    await require('node:events').once(srv, 'listening');
     const base = `http://127.0.0.1:${srv.address().port}`;
     try {
         // nothing is default-enabled in this fixture

@@ -93,7 +93,8 @@ async function boot({ isAdmin = false, env = {}, boundTo = '/api/mcp', releases 
     // core wraps addMonitored for live updates after plugins have loaded: the plugin must call through the object
     sentinel.addMonitored = (m) => { monitored.push({ ...m, scope: m.scope }); return m; };
 
-    const srv = app.listen(0);
+    const srv = app.listen(0, '127.0.0.1');
+    await require('node:events').once(srv, 'listening');
     const base = `http://127.0.0.1:${srv.address().port}`;
     const http = async (method, url, { body, headers = {} } = {}) => {
         const res = await fetch(base + url, { method, headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers }, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) });

@@ -236,7 +236,8 @@ async function serve(s, { env = { SKIP_DETECT: '1' }, chapters = [] } = {}) {
     plugin.register(scoped, { chapterReader: { read: async () => chapters }, detectEveryMs: 0 });
     db.raw.prepare('INSERT INTO skip_detected VALUES (1, ?, 30, 50, 0.8, 3)')
         .run(`${fs.statSync(s.paths.get(1)).size}:${Math.round(fs.statSync(s.paths.get(1)).mtimeMs)}`);
-    const server = app.listen(0);
+    const server = app.listen(0, '127.0.0.1');
+    await require('node:events').once(server, 'listening');
     const get = async (query) => (await (await fetch(`http://127.0.0.1:${server.address().port}/api/skip/segments?${query}`)).json()).segments;
     return { get, close: () => { server.close(); db.raw.close(); } };
 }

@@ -225,7 +225,7 @@ test('routes are admin only', async () => {
     app.use(express.json());
     const { ctx } = fakeCtx({ id: 'tidy', app, db: t.db, services: { library: t.library, downloads: t.downloads }, login: { email: 'u@example.com', isAdmin: false } });
     register(ctx);
-    const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+    const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
     for (const [method, url] of [['GET', '/api/tidy/plan'], ['POST', '/api/tidy/apply'], ['GET', '/api/tidy/runs'], ['POST', '/api/tidy/runs/1/undo']]) {
         assert.equal((await fetch(`http://127.0.0.1:${server.address().port}${url}`, { method })).status, 403);
     }

@@ -117,7 +117,8 @@ test('CSV export escapes and retention prunes', () => {
 });
 
 async function withServer(app, fn) {
-    const srv = app.listen(0);
+    const srv = app.listen(0, '127.0.0.1');
+    await require('node:events').once(srv, 'listening');
     try { return await fn(`http://127.0.0.1:${srv.address().port}`); } finally { srv.close(); }
 }
 

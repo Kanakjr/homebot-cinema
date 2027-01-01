@@ -31,7 +31,7 @@ async function boot({ users = null, legacyAvatar = false } = {}) {
         next();
     });
     registerProfileRoutes(app, { db, secret: 's'.repeat(32), dataPath, ownerName: 'Owner', adminEmails: ['admin@example.com'], presetDir });
-    const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+    const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
     const base = `http://127.0.0.1:${server.address().port}`;
     const call = async (method, url, { body, headers = {} } = {}) => {
         const res = await fetch(base + url, { method, headers: { 'content-type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined });

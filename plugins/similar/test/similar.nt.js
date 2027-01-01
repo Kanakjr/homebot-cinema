@@ -43,7 +43,8 @@ test('route: validates type and id, returns items', async () => {
     const app = express();
     const { ctx } = fakeCtx({ id: 'similar', app, services: { tmdb: mk(fakeTmdb()) } });
     register(ctx);
-    const srv = app.listen(0);
+    const srv = app.listen(0, '127.0.0.1');
+    await require('node:events').once(srv, 'listening');
     try {
         const base = `http://127.0.0.1:${srv.address().port}`;
         assert.equal((await fetch(`${base}/api/similar/book/tt0000001`)).status, 400);

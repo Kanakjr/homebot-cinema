@@ -25,7 +25,7 @@ async function boot({ configured = true, rateLimit, addDownload, clock = { t: 1_
     app.use('/api', (req, _res, next) => { req.login = { email: req.headers['x-email'] || 'a@example.com', isAdmin: req.headers['x-admin'] === '1' }; next(); });
     const requireProfile = (req, res, next) => { const id = Number(req.headers['x-profile-id']); if (!id) return res.status(400).json({ error: 'no_profile' }); req.profile = { id, is_kid: 0 }; next(); };
     registerAiRoutes(app, { requireProfile, gemini, agent, staging, downloadsManager, sentinel, db, rateLimit });
-    const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+    const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
     const call = async (method, url, { body, email, admin, profile = 1 } = {}) => {
         const res = await fetch(`http://127.0.0.1:${server.address().port}${url}`, {
             method,

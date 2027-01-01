@@ -95,7 +95,7 @@ async function boot({ ffprobe, ffmpeg, downloads = { downloads: {}, listDownload
     const services = { library, downloads, sentinel: {}, quality: new QualityStore(db), probeMany: null, addons: () => [], ffprobe, ffmpeg };
     const { ctx, dataPath } = fakeCtx({ id: 'offline', app, services, db });
     const api = register(ctx);
-    const srv = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+    const srv = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
     const call = async (method, url, headers = {}) => {
         const res = await fetch(`http://127.0.0.1:${srv.address().port}${url}`, { method, headers });
         const buf = Buffer.from(await res.arrayBuffer());

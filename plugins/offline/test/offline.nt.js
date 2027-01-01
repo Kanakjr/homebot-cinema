@@ -133,7 +133,7 @@ async function boot({ streams = [good], profile = { id: 1, name: 'Owner', isKid:
     const services = { library, downloads, sentinel, quality, probeMany: null, addons: () => addons, fetch: fetchImpl };
     const { ctx } = fakeCtx({ id: 'offline', app, services, profile, db });
     const api = register(ctx);
-    const srv = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+    const srv = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
     const call = async (method, url, body) => {
         const res = await fetch(`http://127.0.0.1:${srv.address().port}${url}`, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
         const buf = Buffer.from(await res.arrayBuffer());

@@ -146,7 +146,7 @@ test('parseFilters validates everything it forwards to TMDB', () => {
 async function boot(tmdb, library) {
     const app = express();
     registerFindRoutes(app, { tmdb, library });
-    const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+    const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
     const get = async (url) => { const res = await fetch(`http://127.0.0.1:${server.address().port}${url}`); return { status: res.status, json: await res.json(), headers: res.headers }; };
     return { get, close: () => server.close() };
 }

@@ -12,7 +12,7 @@ async function boot(hubOpts) {
     // stands in for requireLogin
     app.use('/api', (req, res, next) => (req.headers['x-login'] ? next() : res.status(401).json({ error: 'unauthenticated' })));
     app.get('/api/events', hub.handler);
-    const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+    const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
     const url = `http://127.0.0.1:${server.address().port}/api/events`;
     return { hub, url, close: () => { hub.close(); server.closeAllConnections(); server.close(); } };
 }
@@ -143,7 +143,7 @@ test('onConnect and emitScoped isolate SSE payloads by login and targetId and cl
         client.onClose(() => closed.push(client.login + ':' + client.targetIds.join(',')));
     });
     app.get('/api/events', hub.handler);
-    const server = await new Promise((r) => { const s = app.listen(0, () => r(s)); });
+    const server = await new Promise((r) => { const s = app.listen(0, '127.0.0.1', () => r(s)); });
     const base = `http://127.0.0.1:${server.address().port}/api/events`;
     try {
         const collectUser = async (user, targetId, fn) => {

@@ -118,7 +118,8 @@ test('routes: per profile, from the synced buckets, Cinemeta cached', async () =
         upnext: U.createUpNext({ raw: db.raw, fetchImpl, now: () => NOW }),
         requireProfile: (req, _res, next) => { req.profile = { id: 1 }; next(); },
     });
-    const srv = app.listen(0);
+    const srv = app.listen(0, '127.0.0.1');
+    await require('node:events').once(srv, 'listening');
     try {
         const base = `http://127.0.0.1:${srv.address().port}`;
         const cont = await (await fetch(`${base}/api/upnext/continue?ids=tt0386676,tt0111161,tt404,bad`)).json();
@@ -208,7 +209,8 @@ test('continueWatching: new episodes do not push out a newer started title, and 
 test('GET /api/upnext/continue: ids as an object answers instead of rejecting the async handler', async () => {
     const app = express();
     U.registerUpNextRoutes(app, { upnext: {}, requireProfile: (req, _res, next) => { req.profile = { id: 1 }; next(); } });
-    const srv = app.listen(0);
+    const srv = app.listen(0, '127.0.0.1');
+    await require('node:events').once(srv, 'listening');
     const { error } = console;
     console.error = () => {};
     try {
