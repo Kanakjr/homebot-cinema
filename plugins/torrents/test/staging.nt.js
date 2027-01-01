@@ -266,3 +266,12 @@ test('a small episode with "Sample" in its title is organized, a release sample 
     assert.ok(item.moves.some((m) => m.from === titled));
     assert.deepEqual(item.junk.map((j) => path.basename(j.from)), ['A.Show.S01E01.sample.mkv']);
 });
+
+test('a small film with "sample" in its name is kept when it is the only or the largest video', async (t) => {
+    const f = moveFixture(t, { title: 'Free Sample' });
+    const film = f.put('Free.Sample.2026.mkv', 30);
+    f.put('Trailer.mkv', 3);
+    const res = await f.svc(film).organize();
+    assert.deepEqual(res.results[0].junkRemoved, []);
+    assert.equal(fs.statSync(path.join(f.moviesDir, 'Free Sample (2026)', 'Free Sample (2026).mkv')).size, 30);
+});

@@ -108,12 +108,12 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
         return p.episode === null || p.episode === undefined ? null : `${p.season}:${p.episode}`;
     };
 
-    // whole: the episodes that have a video without "sample" in its name
+    // whole: episode -> size of its largest video without "sample" in its name (films under the key null)
     function buildTargetForFile(record, fileObj, cfg, whole) {
         const base = path.basename(fileObj.rel);
-        // the only file of an episode is that episode ("... The.Sample.mkv"), not a sample of it
+        // a sample is smaller than the full video beside it: the only file of a film or episode is not a sample of it
         const key = episodeKey(base);
-        const isSample = isVideoFile(base) && SAMPLE_RE.test(fileObj.rel) && fileObj.size < MAX_SAMPLE_BYTES && (key === null || whole.has(key));
+        const isSample = isVideoFile(base) && SAMPLE_RE.test(fileObj.rel) && fileObj.size < MAX_SAMPLE_BYTES && (whole.get(key) || 0) > fileObj.size;
         if (isSample || JUNK_RE.test(base)) {
             return { action: 'junk', from: fileObj.full, to: null, reason: isSample ? 'sample' : 'junk' };
         }
@@ -189,7 +189,11 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
             // directly in stagingDir (a pack of one file): that file, never the whole of stagingDir
             const scanTarget = firstSeg && !firstSeg.startsWith('.') ? path.join(cfg.stagingDir, firstSeg) : rec.filePath;
             const files = walkFiles(scanTarget);
-            const whole = new Set(files.filter((f) => isVideoFile(f.rel) && !SAMPLE_RE.test(f.rel)).map((f) => episodeKey(path.basename(f.rel))));
+            const whole = new Map();
+            for (const f of files.filter((x) => isVideoFile(x.rel) && !SAMPLE_RE.test(x.rel))) {
+                const key = episodeKey(path.basename(f.rel));
+                whole.set(key, Math.max(f.size, whole.get(key) || 0));
+            }
             const actions = separate(files.map((f) => buildTargetForFile(rec, f, cfg, whole)), files, scanTarget);
             items.push({
                 id: rec.id,
