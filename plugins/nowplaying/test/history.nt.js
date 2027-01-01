@@ -156,3 +156,10 @@ test('routes: a profile sees only its own stats; admins pick a profile or everyo
         assert.equal((await (await fetch(`${base}/api/stats/history?q=kid`)).json()).total, 1);
     });
 });
+
+test('csv: a title that starts like a spreadsheet formula is written as text', () => {
+    const db = freshDb();
+    const h = createHistory({ raw: db.raw, now: () => T0 });
+    h.record({ ...beat({ title: '=1+1' }), ...who(), startedAt: T0, updatedAt: T0, watchedMs: 40000 });
+    assert.ok(h.csv().split('\n')[1].includes(',\'=1+1,'));
+});
