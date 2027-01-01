@@ -133,6 +133,35 @@ test('skip segments ride along in np, and only the subtitle key is forwarded', a
     bridge.stop();
 });
 
+test('segments: a failed IntroDB lookup is asked again later, not remembered as "none"', async () => {
+    const sentLines = [];
+    const sock = new (require('events'))();
+    sock.setEncoding = () => undefined;
+    sock.destroy = () => undefined;
+    sock.write = (line) => sentLines.push(JSON.parse(line));
+    const reg = fakeRegistry();
+    let t = 1_000_000;
+    let lookups = 0;
+    const bridge = createBridge({
+        registry: reg, token: 't', log: null, connect: () => sock, now: () => t, segmentRetryMs: 1000,
+        segmentsFor: async () => (++lookups === 1
+            ? { segments: [], introdb: 'error' }
+            : { segments: [{ type: 'intro', start: 60, end: 90 }], introdb: 'found' }),
+    });
+    bridge.start();
+    sock.emit('connect');
+    const play = (timeMs) => reg.emit([playing({ nowPlaying: { ...playing().nowPlaying, timeMs }, seenAt: t, updatedAt: t })]);
+    const settle = () => new Promise((r) => setTimeout(r, 20));
+    play(1000); await settle();
+    play(2000); await settle();
+    assert.equal(lookups, 1); // not on every update
+    t += 1500;
+    play(3000); await settle();
+    assert.equal(lookups, 2);
+    assert.deepEqual(sentLines.filter((l) => l.t === 'np').pop().seg, [{ type: 'intro', start: 60, end: 90 }]);
+    bridge.stop();
+});
+
 test('home panel: relays the switch and scenes, admin only, unavailable without the companion', async () => {
     const express = require('express');
     const { fakeCtx } = require('../../../server/plugins/testing');

@@ -88,7 +88,7 @@ function toNowPlaying(target, segs) {
 }
 
 function createBridge({ registry, connect, token, log = console, minBackoffMs = 2000, maxBackoffMs = 30000,
-    now = Date.now, sweepMs = 2000, segmentsFor = null }) {
+    now = Date.now, sweepMs = 2000, segmentsFor = null, segmentRetryMs = 60000 }) {
     let sock = null;
     let buf = '';
     let backoff = minBackoffMs;
@@ -100,21 +100,29 @@ function createBridge({ registry, connect, token, log = console, minBackoffMs = 
     let sweep = null;
     let home = null; // last "home" message; null until the companion sends one (older ones never do)
     let homeWaiters = [];
-    // skip segments per videoId: looked up once (segmentsFor is the skip plugin's export, if any)
+    // skip segments per videoId: looked up once, again later when the lookup failed (segmentsFor is the skip plugin's export)
     const segCache = new Map();
     function segsFor(videoId) {
         if (!segmentsFor || !videoId) return null;
-        if (segCache.has(videoId)) return segCache.get(videoId);
-        segCache.set(videoId, null); // in flight; also stops a retry storm on failure
+        const hit = segCache.get(videoId);
+        if (hit && !(hit.retryAt && now() >= hit.retryAt)) return hit.segs;
+        const entry = { segs: hit ? hit.segs : null, retryAt: 0 }; // retryAt 0: in flight or answered
+        segCache.set(videoId, entry);
         if (segCache.size > 50) segCache.delete(segCache.keys().next().value);
+        const later = () => { entry.retryAt = now() + segmentRetryMs; };
         Promise.resolve()
             .then(() => segmentsFor(videoId))
             .then((r) => {
-                segCache.set(videoId, boardSegments(r && r.segments ? r.segments : r));
+                entry.segs = boardSegments(r && r.segments ? r.segments : r);
+                // the skip plugin answers an IntroDB failure with what else it has (chapters), not with a rejection
+                if (r && r.introdb === 'error') later();
                 publish();
             })
-            .catch((e) => { if (log && log.warn) log.warn(`skip segments for ${videoId}: ${e.message}`); });
-        return null;
+            .catch((e) => {
+                later();
+                if (log && log.warn) log.warn(`skip segments for ${videoId}: ${e.message}`);
+            });
+        return entry.segs;
     }
 
     function send(msg) {
