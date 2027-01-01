@@ -373,3 +373,8 @@ test('engine: polling after the end of the file does not start ffmpeg again', as
     assert.equal(sp.procs.length, 1);
     engine.close();
 });
+
+test('a segment end past the chunk does not skip the audio after the chunk', () => {
+    const { next } = require('../server/cues').commitChunk([{ start: 0, end: 30, text: 'Hello.' }], { chunkStart: 100, chunkEnd: 108 });
+    assert.equal(next, 108);
+});

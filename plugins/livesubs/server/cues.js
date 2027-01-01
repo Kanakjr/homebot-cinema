@@ -116,7 +116,8 @@ function commitChunk(segments, { chunkStart, chunkEnd, eof = false, tail = 1.5, 
     if (lastEnd >= chunkEnd - tail && lastStart >= chunkStart + minAdvance) {
         return { segments: segs.slice(0, -1), next: lastStart };
     }
-    return { segments: segs, next: Math.max(lastEnd, chunkEnd - 1) };
+    // Whisper can put a segment's end past the audio it was given: going there would skip what was never transcribed
+    return { segments: segs, next: Math.min(chunkEnd, Math.max(lastEnd, chunkEnd - 1)) };
 }
 
 /**
