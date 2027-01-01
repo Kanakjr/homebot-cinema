@@ -89,3 +89,57 @@ test('plans and hardlinks staged movie while skipping junk and preserving subtit
         fs.rmSync(tmp, { recursive: true, force: true });
     }
 });
+
+const moveFixture = (t, record) => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'torrents-stage-'));
+    const origRoots = process.env.MEDIA_ROOTS;
+    t.after(() => {
+        if (origRoots === undefined) delete process.env.MEDIA_ROOTS;
+        else process.env.MEDIA_ROOTS = origRoots;
+        fs.rmSync(tmp, { recursive: true, force: true });
+    });
+    const real = fs.realpathSync(tmp);
+    const dirs = { stagingDir: path.join(real, 'staging'), moviesDir: path.join(real, 'Movies'), tvDir: path.join(real, 'TV') };
+    Object.values(dirs).forEach((d) => fs.mkdirSync(d, { recursive: true }));
+    process.env.MEDIA_ROOTS = Object.values(dirs).join(':');
+    const release = path.join(dirs.stagingDir, 'Release.2026');
+    fs.mkdirSync(release);
+    const put = (rel, size) => {
+        const file = path.join(release, rel);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, 'x');
+        if (size) fs.truncateSync(file, size);
+        return file;
+    };
+    const svc = (filePath) => createStagingService({
+        downloadsManager: { downloads: { d: { id: 'd', type: 'movie', year: 2026, status: 'completed', downloadDir: dirs.stagingDir, filePath, ...record } } },
+        settings: { get: () => ({ ...dirs, organizeMode: 'move' }) },
+    });
+    return { ...dirs, release, put, svc };
+};
+
+test('move mode keeps a staged file whose target already exists', (t) => {
+    const f = moveFixture(t, { title: 'A Film' });
+    const vid = f.put('A.Film.2026.720p.mkv');
+    const art = f.put('Art/cover.jpg');
+    f.put('Empty/info.nfo');
+    const existing = path.join(f.moviesDir, 'A Film (2026)', 'A Film (2026) (720p).mkv');
+    fs.mkdirSync(path.dirname(existing), { recursive: true });
+    fs.writeFileSync(existing, 'old');
+
+    const res = f.svc(vid).organize();
+    assert.equal(res.movedTotal, 0);
+    assert.ok(fs.existsSync(vid));
+    assert.ok(fs.existsSync(art));
+    assert.equal(fs.existsSync(path.join(f.release, 'Empty')), false);
+    assert.equal(fs.readFileSync(existing, 'utf8'), 'old');
+});
+
+test('a film with "sample" in its name is not deleted as a release sample', (t) => {
+    const f = moveFixture(t, { title: 'Free Sample' });
+    const vid = f.put('Free.Sample.2026.720p.mkv', 300 * 1024 * 1024);
+    const res = f.svc(vid).organize();
+    assert.equal(res.movedTotal, 1);
+    assert.deepEqual(res.results[0].junkRemoved, []);
+    assert.ok(fs.existsSync(path.join(f.moviesDir, 'Free Sample (2026)', 'Free Sample (2026) (720p).mkv')));
+});

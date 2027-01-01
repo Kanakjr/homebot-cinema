@@ -16,6 +16,9 @@ const safeName = (s) => String(s || '')
     .replace(/\s+/g, ' ')
     .trim();
 
+// a video this large is a film or episode with "sample" in its name, not a release sample
+const MAX_SAMPLE_BYTES = 200 * 1024 * 1024;
+
 const pad2 = (n) => String(n).padStart(2, '0');
 
 function diskStats(targetDir) {
@@ -73,6 +76,14 @@ function walkFiles(basePath) {
     return out;
 }
 
+// Removes the folder and its sub-folders as far as they are empty; anything still holding a file stays.
+function removeEmptyTree(dir) {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (e.isDirectory()) removeEmptyTree(path.join(dir, e.name));
+    }
+    try { fs.rmdirSync(dir); } catch (e) { if (e.code !== 'ENOTEMPTY') throw e; }
+}
+
 function isTargetInsideRoots(targetPath, roots) {
     let probe = path.resolve(targetPath);
     while (!fs.existsSync(probe) && path.dirname(probe) !== probe) {
@@ -93,8 +104,9 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
 
     function buildTargetForFile(record, fileObj, cfg) {
         const base = path.basename(fileObj.rel);
-        if (SAMPLE_RE.test(fileObj.rel) || JUNK_RE.test(base)) {
-            return { action: 'junk', from: fileObj.full, to: null, reason: SAMPLE_RE.test(fileObj.rel) ? 'sample' : 'junk' };
+        const isSample = SAMPLE_RE.test(fileObj.rel) && !(isVideoFile(base) && fileObj.size >= MAX_SAMPLE_BYTES);
+        if (isSample || JUNK_RE.test(base)) {
+            return { action: 'junk', from: fileObj.full, to: null, reason: isSample ? 'sample' : 'junk' };
         }
         const isVid = isVideoFile(base);
         const isSub = SUB_RE.test(base);
@@ -238,13 +250,12 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
                         }
                     } catch (_) { /* ignore */ }
                 }
-                // Remove empty folder left inside stagingDir (never remove stagingDir itself).
+                // Remove empty folders left inside stagingDir (never stagingDir itself). Files not moved stay: a target
+                // that already existed, artwork and the like.
                 if (item.scanTarget !== cfg.stagingDir && isUnderStaging(item.scanTarget, cfg.stagingDir)) {
                     try {
-                        if (fs.existsSync(item.scanTarget) && fs.statSync(item.scanTarget).isDirectory()) {
-                            fs.rmSync(item.scanTarget, { recursive: true, force: false });
-                        }
-                    } catch (_) { /* non-empty (e.g. ignored files kept) */ }
+                        if (fs.existsSync(item.scanTarget) && fs.statSync(item.scanTarget).isDirectory()) removeEmptyTree(item.scanTarget);
+                    } catch (_) { /* ignore */ }
                 }
             }
 
