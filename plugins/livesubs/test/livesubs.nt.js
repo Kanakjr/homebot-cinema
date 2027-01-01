@@ -332,3 +332,13 @@ test('livesubs isolates sessions across logins', async () => {
         assert.equal((await fetch(`${base}/api/livesubs/${opened.id}/close`, { method: 'POST', headers: { 'x-test-user': 'bob@example.com' } })).status, 403);
     });
 });
+
+test('open: a body field that is an object is refused instead of rejecting the async handler', async () => {
+    const { app } = setup();
+    await withServer(app, async (base) => {
+        for (const body of [{ infoHash: 'a'.repeat(40), fileIdx: 0, position: { toString: 1, valueOf: 1 } }, { file: 'lf_1', language: { toString: 1 } }]) {
+            const res = await fetch(`${base}/api/livesubs/open`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(5000) });
+            assert.equal(res.status, 400);
+        }
+    });
+});

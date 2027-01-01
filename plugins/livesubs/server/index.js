@@ -114,6 +114,10 @@ function register(ctx, { engine: injectedEngine, fetchImpl } = {}) {
     ctx.app.post('/api/livesubs/open', async (req, res) => {
         res.set('Cache-Control', 'private, no-store');
         const body = req.body || {};
+        // an object such as {"toString":1} throws on String()/Number(): in an async handler that stops the whole server
+        if (['infoHash', 'fileIdx', 'file', 'position', 'language'].some((k) => body[k] !== null && typeof body[k] === 'object')) {
+            return res.status(400).json({ error: 'bad_request' });
+        }
         const language = body.language === undefined ? defaultLanguage : String(body.language);
         if (!LANG.test(language)) return res.status(400).json({ error: 'bad_language' });
         const translate = body.translate === true;
@@ -122,7 +126,13 @@ function register(ctx, { engine: injectedEngine, fetchImpl } = {}) {
         if (src.error) return res.status(400).json({ error: src.error });
         const key = `${src.key}|${language}|${translate ? 'en' : 'src'}`;
         const owner = ownerOf(req);
-        const t = engine.open({ key, input: src.input, language, translate, position });
+        let t;
+        try {
+            t = engine.open({ key, input: src.input, language, translate, position });
+        } catch (e) {
+            ctx.log.warn(`livesubs open failed: ${e.message}`);
+            return res.status(500).json({ error: 'open_failed' });
+        }
         const id = crypto.createHash('sha1').update(`${owner || ''}|${key}`).digest('hex').slice(0, 16);
         ids.set(id, { key, owner });
         res.json({ id, status: t.status() });
