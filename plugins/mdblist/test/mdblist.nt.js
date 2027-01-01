@@ -81,3 +81,25 @@ test('routes: validates input and caches results in SQLite', async () => {
         srv.close();
     }
 });
+
+test('batch: an error answer that is not a list is not saved as "no rating"', async () => {
+    const app = express();
+    app.use(express.json());
+    const { ctx } = fakeCtx({ id: 'mdblist', app, db: openDb(':memory:', ':memory:'), env: { MDBLIST_API_KEY: 'test-key' } });
+    const api = register(ctx);
+    const srv = app.listen(0);
+    const realFetch = global.fetch;
+    global.fetch = async (url, opts) => (String(url).startsWith('https://api.mdblist.com/')
+        ? { ok: true, status: 200, json: async () => ({ error: 'API Limit Reached!' }) }
+        : realFetch(url, opts));
+    try {
+        const r = await realFetch(`http://127.0.0.1:${srv.address().port}/api/mdblist/batch`, {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: ['tt0111161'] }),
+        });
+        assert.deepEqual(await r.json(), { ratings: {} });
+        assert.equal(api.getCached('tt0111161'), null);
+    } finally {
+        global.fetch = realFetch;
+        srv.close();
+    }
+});

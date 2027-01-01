@@ -125,7 +125,8 @@ function register(ctx) {
         });
         if (!res.ok) throw new Error(`mdblist_batch_error_${res.status}`);
         const list = await res.json();
-        if (!Array.isArray(list)) return [];
+        // not a list is an error answer: read as "nothing found", every id would be saved as unrated for a week
+        if (!Array.isArray(list)) throw new Error('mdblist_batch_bad_response');
         return list.map(parseRatings).filter(Boolean);
     }
 
