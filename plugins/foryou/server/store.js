@@ -161,6 +161,7 @@ function createStore({ raw, now = () => Date.now(), kidSafe }) {
     const putCache = raw.prepare(`INSERT INTO foryou_cache (cache_key, fingerprint, payload_json, built_at)
         VALUES (?, ?, ?, ?)
         ON CONFLICT(cache_key) DO UPDATE SET fingerprint = excluded.fingerprint, payload_json = excluded.payload_json, built_at = excluded.built_at`);
+    const delOldCache = raw.prepare('DELETE FROM foryou_cache WHERE built_at < ?');
     const delProfileCache = raw.prepare('DELETE FROM foryou_cache WHERE cache_key LIKE ?');
     const selPrefs = raw.prepare('SELECT seed_salt, config_json, updated_at FROM foryou_prefs WHERE profile_id = ?');
     const putPrefs = raw.prepare(`INSERT INTO foryou_prefs (profile_id, seed_salt, config_json, updated_at)
@@ -319,7 +320,9 @@ function createStore({ raw, now = () => Date.now(), kidSafe }) {
         return safeJson(row.payload_json, null);
     }
 
-    function setCache(cacheKey, fingerprint, payload) {
+    /** maxAgeMs: rows older than getCache accepts are dropped, or every new exclude list would leave one for ever */
+    function setCache(cacheKey, fingerprint, payload, maxAgeMs) {
+        if (maxAgeMs) delOldCache.run(now() - maxAgeMs);
         putCache.run(cacheKey, fingerprint, JSON.stringify(payload), now());
     }
 

@@ -154,7 +154,7 @@ function registerRoutes({ app, requireProfile, db, tmdb, library, store, indexer
             building: curated && !ctx.entry.primedAt && indexer.isPriming(profile.id),
             builtAt: new Date(now()).toISOString(),
         };
-        if (!payload.building) store.setCache(cacheKey, ctx.fingerprint, payload);
+        if (!payload.building) store.setCache(cacheKey, ctx.fingerprint, payload, CACHE_TTL_MS);
         return withImdb(payload);
     }
     app.get('/api/foryou/rows', requireProfile, async (req, res) => {

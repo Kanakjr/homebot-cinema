@@ -381,3 +381,17 @@ test('a show with finished episodes still counts for, however little of the next
     assert.ok(weight({ ...early, everFinished: false }) < 0, 'something dropped after three minutes still counts against');
 });
 
+
+test('cache rows too old to be served are dropped, so exclude lists do not pile up', () => {
+    const db = openDb(':memory:', ':memory:');
+    db.migratePlugin('foryou', MIGRATIONS);
+    let t = 1_000_000;
+    const store = createStore({ raw: db.raw, kidSafe: () => true, now: () => t });
+    const keys = () => db.raw.prepare('SELECT cache_key FROM foryou_cache ORDER BY cache_key').all().map((r) => r.cache_key);
+    store.setCache('1:0:board:all:0:tt1', 'f', {}, 1000);
+    t += 500;
+    store.setCache('1:0:board:all:0:tt2', 'f', {}, 1000);
+    t += 600;
+    store.setCache('1:0:board:all:0:tt3', 'f', {}, 1000);
+    assert.deepEqual(keys(), ['1:0:board:all:0:tt2', '1:0:board:all:0:tt3']);
+});
