@@ -275,3 +275,29 @@ test('a small film with "sample" in its name is kept when it is the only or the 
     assert.deepEqual(res.results[0].junkRemoved, []);
     assert.equal(fs.statSync(path.join(f.moviesDir, 'Free Sample (2026)', 'Free Sample (2026).mkv')).size, 30);
 });
+
+test('files left behind after a partial move stay listed, and a retry finishes them', async (t) => {
+    const f = moveFixture(t, { title: 'A Film' });
+    const vid = f.put('A.Film.mkv', 300 * 1024 * 1024);
+    const sub = f.put('A.Film.en.srt');
+    const extra = f.put('sample.mkv', 3);
+    const { renameSync } = fs;
+    const stuck = t.mock.method(fs, 'renameSync', (from, to) => {
+        if (from === sub) throw new Error('EACCES');
+        return renameSync(from, to);
+    });
+    const manager = new DownloadsManager(path.join(f.stagingDir, '..', 'data'));
+    manager.downloads.d = { id: 'd', type: 'movie', title: 'A Film', year: 2026, status: 'completed', downloadDir: f.stagingDir, filePath: vid };
+    const svc = createStagingService({ downloadsManager: manager, settings: { get: () => ({ stagingDir: f.stagingDir, moviesDir: f.moviesDir, tvDir: f.tvDir, organizeMode: 'move' }) } });
+    await svc.organize();
+    assert.equal(fs.existsSync(vid), false);
+    assert.deepEqual(svc.planStaged().items.map((i) => i.moves.map((m) => m.from)), [[sub]]);
+    await svc.organize();
+    assert.ok(fs.existsSync(sub) && fs.existsSync(extra)); // junk waits until everything is placed
+    stuck.mock.restore();
+    await svc.organize();
+    assert.equal(fs.existsSync(sub) || fs.existsSync(extra), false);
+    assert.ok(manager.downloads.d.organizedAt);
+    assert.deepEqual(svc.planStaged().items, []);
+    assert.deepEqual(fs.readdirSync(path.join(f.moviesDir, 'A Film (2026)')).sort(), ['A Film (2026).mkv', 'Subs']);
+});

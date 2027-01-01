@@ -177,24 +177,29 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
         const items = [];
         for (const rec of downloads) {
             if (!rec || rec.status !== 'completed' || rec.organizedAt) continue;
-            if (!isUnderStaging(rec.downloadDir, cfg.stagingDir)) continue;
-            const rootCandidate = rec.filePath && fs.existsSync(rec.filePath)
-                ? (rec.isPack ? path.dirname(rec.filePath) : rec.filePath)
-                : null;
+            // leftover: what a partial move left in staging, after the record had already followed its video out
+            const leftover = rec.leftover && isUnderStaging(rec.leftover.path, cfg.stagingDir) ? rec.leftover : null;
+            if (!leftover && !isUnderStaging(rec.downloadDir, cfg.stagingDir)) continue;
+            const rootCandidate = leftover
+                ? (fs.existsSync(leftover.path) ? leftover.path : null)
+                : rec.filePath && fs.existsSync(rec.filePath) ? (rec.isPack ? path.dirname(rec.filePath) : rec.filePath) : null;
             if (!rootCandidate) continue;
             // If a torrent created a subfolder inside stagingDir, walk that subfolder only (never all of stagingDir).
             const relFromStaging = path.relative(cfg.stagingDir, rootCandidate);
             const firstSeg = relFromStaging.split(path.sep)[0];
             if (firstSeg === '..') continue; // no longer in staging
             // directly in stagingDir (a pack of one file): that file, never the whole of stagingDir
-            const scanTarget = firstSeg && !firstSeg.startsWith('.') ? path.join(cfg.stagingDir, firstSeg) : rec.filePath;
+            const scanTarget = firstSeg && !firstSeg.startsWith('.') ? path.join(cfg.stagingDir, firstSeg) : (leftover ? rootCandidate : rec.filePath);
             const files = walkFiles(scanTarget);
             const whole = new Map();
             for (const f of files.filter((x) => isVideoFile(x.rel) && !SAMPLE_RE.test(x.rel))) {
                 const key = episodeKey(path.basename(f.rel));
                 whole.set(key, Math.max(f.size, whole.get(key) || 0));
             }
-            const actions = separate(files.map((f) => buildTargetForFile(rec, f, cfg, whole)), files, scanTarget);
+            // after a partial move the full video is gone from here: what was a sample then still is
+            const actions = separate(files.map((f) => (leftover && leftover.samples.includes(f.full)
+                ? { action: 'junk', from: f.full, to: null, reason: 'sample' }
+                : buildTargetForFile(rec, f, cfg, whole))), files, scanTarget);
             items.push({
                 id: rec.id,
                 title: rec.title,
@@ -316,9 +321,16 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
                 if (typeof downloadsManager.filesMoved === 'function') downloadsManager.filesMoved(moves);
             }
 
-            if (errors.length === 0 && placed.length && placed.every((p) => p.ok)) {
+            const complete = errors.length === 0 && placed.length > 0 && placed.every((p) => p.ok);
+            if (record && mode === 'move' && !complete && (record.movedOut || record.leftover)) {
+                record.leftover = { path: item.scanTarget, samples: item.junk.filter((j) => j.reason === 'sample').map((j) => j.from) };
+                if (typeof downloadsManager.saveDownloads === 'function') downloadsManager.saveDownloads();
+            }
+
+            if (complete) {
                 const rec = downloadsManager.downloads[item.id];
                 if (rec) {
+                    delete rec.leftover;
                     rec.organizedAt = new Date().toISOString();
                     rec.organizedMode = mode;
                     if (typeof downloadsManager.saveDownloads === 'function') downloadsManager.saveDownloads();
