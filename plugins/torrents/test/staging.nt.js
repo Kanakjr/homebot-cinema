@@ -224,3 +224,35 @@ test('a pack file lying directly in staging organizes that file only', async (t)
     assert.ok(fs.existsSync(other));
     assert.equal(fs.existsSync(mine), false);
 });
+
+test('videos and subtitles that would share a name are all kept: the largest video gets it', async (t) => {
+    const f = moveFixture(t, { title: 'A Film' });
+    // the small one is walked first
+    const small = f.put('Trailer.mkv', 3);
+    const film = f.put('Disc/A.Film.mkv', 30);
+    const making = f.put('Featurettes/Making.mkv', 5);
+    f.put('Subs/One/English.srt');
+    f.put('Subs/Two/English.srt');
+    const res = await f.svc(small).organize();
+    assert.equal(res.movedTotal, 5);
+    assert.ok(!res.results[0].placed.some((p) => p.skipped));
+    const home = path.join(f.moviesDir, 'A Film (2026)');
+    assert.equal(fs.statSync(path.join(home, 'A Film (2026).mkv')).size, 30);
+    assert.equal(fs.statSync(path.join(home, 'Extras', 'Trailer.mkv')).size, 3);
+    assert.equal(fs.statSync(path.join(home, 'Extras', 'Featurettes', 'Making.mkv')).size, 5);
+    assert.equal(fs.readdirSync(path.join(home, 'Subs'), { recursive: true }).filter((n) => n.endsWith('.srt')).length, 2);
+    assert.equal(fs.existsSync(film) || fs.existsSync(making), false);
+});
+
+test('a file that could not be placed leaves the download listed as not organized', async (t) => {
+    const f = moveFixture(t, { title: 'A Film' });
+    const vid = f.put('A.Film.mkv', 30);
+    f.put('A.Film.en.srt');
+    const taken = path.join(f.moviesDir, 'A Film (2026)', 'A Film (2026).mkv');
+    fs.mkdirSync(path.dirname(taken), { recursive: true });
+    fs.writeFileSync(taken, 'old');
+    const svc = f.svc(vid);
+    await svc.organize();
+    assert.ok(fs.existsSync(vid));
+    assert.equal(svc.planStaged().items.length, 1);
+});

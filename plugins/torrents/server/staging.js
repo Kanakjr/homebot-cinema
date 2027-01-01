@@ -145,6 +145,24 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
         return { action: 'move', from: fileObj.full, to: path.join(seasonDir, base) };
     }
 
+    // Several files can come out with one name (a film and its featurettes, "English.srt" in two folders). The largest video
+    // keeps it; the others go to Extras/ (subtitles: Subs/Other/) under their own path, so none is left out.
+    function separate(actions, files, scanTarget) {
+        const size = new Map(files.map((f) => [f.full, f.size]));
+        const taken = new Set();
+        const moves = actions.filter((a) => a.to).sort((a, b) => size.get(b.from) - size.get(a.from) || a.from.localeCompare(b.from));
+        for (const a of moves) {
+            if (taken.has(a.to.toLowerCase())) {
+                const own = path.relative(scanTarget, a.from);
+                a.to = a.action === 'subtitle'
+                    ? path.join(path.dirname(a.to), 'Other', own)
+                    : path.join(path.dirname(a.to), 'Extras', own);
+            }
+            taken.add(a.to.toLowerCase());
+        }
+        return actions;
+    }
+
     function planStaged() {
         const cfg = settings.get();
         const downloads = downloadsManager && downloadsManager.downloads ? Object.values(downloadsManager.downloads) : [];
@@ -163,7 +181,7 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
             // directly in stagingDir (a pack of one file): that file, never the whole of stagingDir
             const scanTarget = firstSeg && !firstSeg.startsWith('.') ? path.join(cfg.stagingDir, firstSeg) : rec.filePath;
             const files = walkFiles(scanTarget);
-            const actions = files.map((f) => buildTargetForFile(rec, f, cfg));
+            const actions = separate(files.map((f) => buildTargetForFile(rec, f, cfg)), files, scanTarget);
             items.push({
                 id: rec.id,
                 title: rec.title,
@@ -274,6 +292,9 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
                 }
             }
 
+            const left = placed.filter((p) => p.skipped);
+            if (left.length && log && log.warn) log.warn(`${left.length} staged file(s) of "${item.title}" left in place: the target already exists`);
+
             // the record follows its file, and no longer the torrent: the file is not where the torrent has it
             const record = downloadsManager.downloads[item.id];
             const moves = mode === 'move' ? placed.filter((p) => p.ok) : [];
@@ -282,7 +303,7 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
                 if (typeof downloadsManager.filesMoved === 'function') downloadsManager.filesMoved(moves);
             }
 
-            if (errors.length === 0 && placed.some((p) => p.ok)) {
+            if (errors.length === 0 && placed.length && placed.every((p) => p.ok)) {
                 const rec = downloadsManager.downloads[item.id];
                 if (rec) {
                     rec.organizedAt = new Date().toISOString();
