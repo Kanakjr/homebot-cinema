@@ -450,3 +450,10 @@ test('a closed screen is no longer connected, also when it registered again mean
     assert.equal(reg.listTargets(who.login)[0].connected, false);
     assert.equal(reg.sendCommand('mac', 'pause', {}, who).delivered, false);
 });
+
+test('registry: a screen registering again keeps its connected controllers', () => {
+    const registry = require('../server/targets').createTargetRegistry();
+    registry.registerTarget({ targetId: 'tv' }, { login: 'a@example.com' });
+    registry.connectControllerToTarget('tv', 'phone', { login: 'a@example.com' });
+    assert.equal(registry.registerTarget({ targetId: 'tv' }, { login: 'a@example.com' }).connectedCount, 1);
+});
