@@ -255,3 +255,13 @@ test('export segments(videoId): same answer as the route, for other plugins (Hom
     await api.segments('tt9:2:3');
     assert.equal(fake.calls.length, 1); // cached like the route
 });
+
+test('GET /api/skip/segments: a query value that is an object is refused instead of rejecting the async handler', async () => {
+    const { app } = setup();
+    await withServer(app, async (base) => {
+        for (const q of ['videoId[toString]=1', 'videoId=tt9&file[toString]=1']) {
+            const r = await fetch(`${base}/api/skip/segments?${q}`, { signal: AbortSignal.timeout(5000) });
+            assert.equal(r.status, 400, q);
+        }
+    });
+});
