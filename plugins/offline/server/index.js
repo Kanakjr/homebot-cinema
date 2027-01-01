@@ -68,6 +68,7 @@ async function readCapped(res, max) {
 
 function register(ctx) {
     const { app, auth, services, sdk } = ctx;
+    const { asyncRoute } = sdk;
     const { library, downloads, sentinel, quality, probeMany } = services;
     const fetchImpl = services.fetch || fetch;
     const outcomes = new Map(); // videoId -> { state: 'searching'|'failed', error, at }: this server's own searches
@@ -180,7 +181,7 @@ function register(ctx) {
         return undefined;
     }
 
-    app.post('/api/offline/fetch', auth.requireProfile, notKids, async (req, res) => {
+    app.post('/api/offline/fetch', auth.requireProfile, notKids, asyncRoute(async (req, res) => {
         res.set('Cache-Control', NO_STORE);
         const b = req.body || {};
         const type = b.type === 'series' ? 'series' : 'movie';
@@ -215,16 +216,16 @@ function register(ctx) {
             chain = chain.then(async () => { for (const v of todo) await searchOne(v, meta, profileId, login); }).catch(() => null);
         }
         return res.json({ videos: out });
-    });
+    }));
 
-    app.get('/api/offline/videos', auth.requireLogin, async (req, res) => {
+    app.get('/api/offline/videos', auth.requireLogin, asyncRoute(async (req, res) => {
         res.set('Cache-Control', NO_STORE);
         const ids = [...new Set(String(req.query.ids || '').split(','))].map(parseVideoId).filter(Boolean).slice(0, 200);
         await Promise.resolve(downloads.listDownloads && downloads.listDownloads()).catch(() => null);
         const out = {};
         for (const v of ids) out[v.id] = stateOf(v);
         res.json({ videos: out });
-    });
+    }));
 
     async function subtitleList(fileId, langs, embedded) {
         const ck = `${fileId}|${langs.join(',')}|${embedded ? 1 : 0}`;
@@ -261,14 +262,14 @@ function register(ctx) {
         return list;
     }
 
-    app.get('/api/offline/subtitles/:fileId(\\d+)', auth.requireLogin, async (req, res) => {
+    app.get('/api/offline/subtitles/:fileId(\\d+)', auth.requireLogin, asyncRoute(async (req, res) => {
         res.set('Cache-Control', NO_STORE);
         const list = await subtitleList(Number(req.params.fileId), S.parseLangs(req.query.langs), req.query.embedded === '1');
         if (!list) return res.status(404).json({ error: 'not_found' });
         return res.json({ subtitles: list.map(({ key, lang, source }) => ({ key, lang, source })) });
-    });
+    }));
 
-    app.get('/api/offline/subtitles/:fileId(\\d+)/:key([0-9a-f]{24})', auth.requireLogin, async (req, res) => {
+    app.get('/api/offline/subtitles/:fileId(\\d+)/:key([0-9a-f]{24})', auth.requireLogin, asyncRoute(async (req, res) => {
         res.set('Cache-Control', NO_STORE);
         const list = await subtitleList(Number(req.params.fileId), S.parseLangs(req.query.langs), req.query.embedded === '1');
         const sub = list && list.find((s) => s.key === req.params.key);
@@ -291,14 +292,14 @@ function register(ctx) {
             ctx.log.warn(`subtitle ${req.params.fileId}/${req.params.key} unavailable:`, e && e.message);
             return res.status(502).json({ error: 'unavailable' });
         }
-    });
+    }));
 
-    app.post('/api/offline/browser/:fileId(\\d+)', auth.requireLogin, async (req, res) => {
+    app.post('/api/offline/browser/:fileId(\\d+)', auth.requireLogin, asyncRoute(async (req, res) => {
         res.set('Cache-Control', NO_STORE);
         const st = await copies.status(Number(req.params.fileId)).catch((e) => ({ state: 'failed', error: e.message }));
         if (!st) return res.status(404).json({ error: 'not_found' });
         return res.json(st);
-    });
+    }));
 
     app.get('/api/offline/browser/:fileId(\\d+)/file', auth.requireLogin, (req, res) => {
         const file = copies.fileFor(Number(req.params.fileId));

@@ -479,6 +479,13 @@ test('management: folders CRUD, file rename/move/bulk watched/bulk delete, setti
         assert.equal(rt.status, 200);
         assert.equal(rt.json.ok, true);
 
+        const odd = await fetch(`http://127.0.0.1:${srv.address().port}/api/vault/files/${clip.id}/rethumb`, {
+            method: 'POST', headers: { 'content-type': 'application/json', 'x-test-email': 'owner@example.com', 'x-vault-token': token },
+            body: JSON.stringify({ atSec: { toString: 1, valueOf: 1 } }),
+        });
+        assert.equal(odd.status, 500);
+        assert.equal((await call('GET', '/api/vault/status', { token })).status, 200);
+
         // Bulk delete & then delete now-empty folder
         const del = await call('POST', '/api/vault/files/delete', { token, body: { ids: [clip.id] } });
         assert.equal(del.status, 200);

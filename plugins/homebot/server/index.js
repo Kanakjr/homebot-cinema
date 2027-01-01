@@ -13,7 +13,7 @@ function register(ctx, { now = () => Date.now() } = {}) {
     });
     const ownKeyOnly = (req, res, next) => (req.login && req.login.boundTo === PATH ? next() : res.status(403).json({ error: 'home_network_key_required' }));
 
-    ctx.app.post(PATH, ctx.auth.requireLogin, ownKeyOnly, async (req, res) => {
+    ctx.app.post(PATH, ctx.auth.requireLogin, ownKeyOnly, ctx.sdk.asyncRoute(async (req, res) => {
         res.set('Cache-Control', 'private, no-store');
         const body = req.body && typeof req.body === 'object' ? req.body : {};
         const run = Object.prototype.hasOwnProperty.call(actions, body.do) ? actions[body.do] : null;
@@ -28,7 +28,7 @@ function register(ctx, { now = () => Date.now() } = {}) {
             ctx.log.error(`${body.do} failed:`, e.message);
             res.status(502).json({ error: 'failed', message: 'Cinema could not do that. Try again in a moment.' });
         }
-    });
+    }));
     return {};
 }
 

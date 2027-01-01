@@ -79,6 +79,13 @@ test('off without a key; refused for a browser login, an assistant, or an unlink
     x.close();
 });
 
+test('an action name that cannot be a string does not stop the server', async () => {
+    const x = await boot();
+    assert.equal((await x.ask({ do: { toString: 1 } })).status, 500);
+    assert.equal((await x.ask({ do: 'screens' })).status, 200);
+    x.close();
+});
+
 test('home lists what to carry on with and new episodes, only when the link allows it', async () => {
     const x = await boot();
     const { body } = await x.ask({ do: 'home' });

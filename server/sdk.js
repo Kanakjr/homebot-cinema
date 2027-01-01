@@ -15,7 +15,14 @@ const quality = require('./grabber/quality');
 const { parseStreamInfo } = require('./grabber/stream_info');
 const { DEFAULT_TRACKERS } = require('./grabber/magnet');
 
+/**
+ * For an async Express handler with no try of its own: Express 4 does not see a rejected promise, and an unhandled one stops
+ * the server. The error goes to Express, which logs it and answers 500.
+ */
+const asyncRoute = (fn) => (req, res, next) => fn(req, res, next).catch(next);
+
 module.exports = {
+    asyncRoute,
     /** pick the best live release for a quality profile and queue it (shared with the Save button and Sentinel) */
     chooseRelease: grab.chooseRelease,
     queueRelease: grab.queueRelease,

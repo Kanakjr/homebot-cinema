@@ -6,6 +6,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { asyncRoute } = require('../../../server/sdk');
 const S = require('./secrets');
 const {
     VIDEO, extOf, webPlayable, isSafeName, normalizeRelFolder,
@@ -288,7 +289,7 @@ function registerRoutes({ app, auth, store, sessions, thumbs, audit, now = () =>
         res.json({ success: true });
     });
 
-    app.get('/api/vault/files/:id/info', open, async (req, res) => {
+    app.get('/api/vault/files/:id/info', open, asyncRoute(async (req, res) => {
         const id = num(req.params.id);
         const row = id ? store.get(id) : null;
         if (!row) return bad(res, 404, 'not_found');
@@ -297,7 +298,7 @@ function registerRoutes({ app, auth, store, sessions, thumbs, audit, now = () =>
             return res.json({ file: updated || store.getShaped(id) });
         }
         return res.json({ file: store.getShaped(id) });
-    });
+    }));
 
     app.patch('/api/vault/files/:id', open, (req, res) => {
         if (!store.online()) return bad(res, 503, 'drive_offline');
@@ -380,7 +381,7 @@ function registerRoutes({ app, auth, store, sessions, thumbs, audit, now = () =>
         res.json({ deleted, failed });
     });
 
-    app.post('/api/vault/files/:id/rethumb', open, async (req, res) => {
+    app.post('/api/vault/files/:id/rethumb', open, asyncRoute(async (req, res) => {
         if (!store.online()) return bad(res, 503, 'drive_offline');
         const id = num(req.params.id);
         if (!id || !store.get(id)) return bad(res, 404, 'not_found');
@@ -389,7 +390,7 @@ function registerRoutes({ app, auth, store, sessions, thumbs, audit, now = () =>
         if (atSec !== null && (!Number.isFinite(atSec) || atSec < 0)) return bad(res, 400, 'bad_timestamp');
         const file = await thumbs.ensure(id, { force: true, atSec });
         res.json({ ok: !!file, file: store.getShaped(id) });
-    });
+    }));
 
     app.post('/api/vault/thumbs/retry', open, (_req, res) => {
         const queued = store.resetFailedThumbs();
@@ -397,13 +398,13 @@ function registerRoutes({ app, auth, store, sessions, thumbs, audit, now = () =>
         res.json({ queued });
     });
 
-    app.get('/api/vault/thumb/:id', open, async (req, res) => {
+    app.get('/api/vault/thumb/:id', open, asyncRoute(async (req, res) => {
         const id = num(req.params.id);
         if (!id) return bad(res, 404, 'not_found');
         const file = await thumbs.ensure(id);
         if (!file) return bad(res, 404, 'no_thumbnail');
         return sendFile(req, res, file, 'image/jpeg');
-    });
+    }));
 
     // a signed stream URL for the player (and mpv); it dies with the unlock session
     app.get('/api/vault/link/:id', open, (req, res) => {

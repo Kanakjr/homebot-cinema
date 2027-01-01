@@ -211,6 +211,18 @@ test('fetch: searches what the server lacks, once, with the quality profile; rep
     } finally { t.close(); }
 });
 
+test('an object where a string is expected is a 500, not an unhandled rejection that stops the server', async () => {
+    const t = await boot();
+    try {
+        const odd = { toString: 1 };
+        assert.equal((await t.call('GET', '/api/offline/videos?ids[toString]=1')).status, 500);
+        assert.equal((await t.call('POST', '/api/offline/fetch', { type: 'movie', imdbId: odd })).status, 500);
+        assert.equal((await t.call('GET', '/api/offline/subtitles/55?langs[toString]=1')).status, 500);
+        assert.equal((await t.call('GET', `/api/offline/subtitles/55/${'0'.repeat(24)}?langs[toString]=1`)).status, 500);
+        assert.equal((await t.call('GET', '/api/offline/videos?ids=tt100')).status, 200);
+    } finally { t.close(); }
+});
+
 test('fetch: kids profiles cannot', async () => {
     const t = await boot({ profile: { id: 2, name: 'Kid', is_kid: 1 } });
     try {
