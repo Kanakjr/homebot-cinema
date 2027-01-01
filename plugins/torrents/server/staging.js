@@ -224,6 +224,7 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
             const before = fs.statSync(from);
             await fs.promises.copyFile(from, tmp, fs.constants.COPYFILE_EXCL);
             const after = fs.statSync(from);
+            fs.utimesSync(tmp, before.atime, before.mtime); // lets a later run recognise the copy
             if (fs.statSync(tmp).size !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs) {
                 throw new Error('copy_incomplete');
             }
@@ -235,8 +236,16 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
         }
     }
 
+    // a hardlink of the source, or a copy made of it by an earlier run (same size and time)
+    function alreadyThere(from, to) {
+        const a = fs.statSync(from);
+        const b = fs.statSync(to);
+        return (a.dev === b.dev && a.ino === b.ino) || (a.size === b.size && Math.abs(a.mtimeMs - b.mtimeMs) < 2000);
+    }
+
     async function placeFile(from, to, mode) {
-        if (fs.existsSync(to)) return { skipped: 'exists', from, to };
+        // only where the source is kept: a move never treats a file it did not place as its own
+        if (fs.existsSync(to)) return mode === 'hardlink' && alreadyThere(from, to) ? { ok: true, method: 'already', from, to } : { skipped: 'exists', from, to };
         fs.mkdirSync(path.dirname(to), { recursive: true });
         try {
             if (mode === 'hardlink') fs.linkSync(from, to);
@@ -286,7 +295,7 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
                 try {
                     const res = await placeFile(m.from, m.to, mode);
                     placed.push(res);
-                    if (res.ok) movedTotal++;
+                    if (res.ok && res.method !== 'already') movedTotal++;
                 } catch (e) {
                     errors.push({ from: m.from, to: m.to, error: e.message });
                 }

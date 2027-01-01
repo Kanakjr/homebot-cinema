@@ -301,3 +301,26 @@ test('files left behind after a partial move stay listed, and a retry finishes t
     assert.deepEqual(svc.planStaged().items, []);
     assert.deepEqual(fs.readdirSync(path.join(f.moviesDir, 'A Film (2026)')).sort(), ['A Film (2026).mkv', 'Subs']);
 });
+
+test('a hardlink run that partly failed can be finished', async (t) => {
+    const f = moveFixture(t, { title: 'A Film' });
+    const vid = f.put('A.Film.mkv', 30);
+    const sub = f.put('A.Film.en.srt');
+    const { linkSync } = fs;
+    const otherDrive = () => { throw Object.assign(new Error('EXDEV'), { code: 'EXDEV' }); };
+    let broken = true;
+    // the video is copied (another drive), the subtitle fails the first time
+    t.mock.method(fs, 'linkSync', (from, to) => {
+        if (from === vid) return otherDrive();
+        if (broken) throw new Error('EACCES');
+        return linkSync(from, to);
+    });
+    const svc = f.svc(vid);
+    await svc.organize({ modeOverride: 'hardlink' });
+    assert.equal(svc.planStaged().items.length, 1);
+    broken = false;
+    const res = await svc.organize({ modeOverride: 'hardlink' });
+    assert.equal(res.movedTotal, 1);
+    assert.deepEqual(svc.planStaged().items, []);
+    assert.ok(fs.existsSync(vid) && fs.existsSync(sub));
+});
