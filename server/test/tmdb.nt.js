@@ -198,3 +198,15 @@ test('discover can ask for what aired or came out in a date window, without some
     const movie = buildQuery('movie', { dateFrom: '2025-12-01', dateTo: '2026-12-01', airedFrom: '2025-06-01' }, []);
     assert.deepEqual([movie['primary_release_date.gte'], movie['primary_release_date.lte'], movie['air_date.gte']], ['2025-12-01', '2026-12-01', undefined]);
 });
+
+test('discover items keep TMDB popularity (For You orders and stores by it)', async () => {
+    const { createTmdb } = require('../tmdb');
+    const { openDb } = require('../db');
+    const fetchJson = async (p) => {
+        if (p.startsWith('/genre/') || p.startsWith('/watch/')) return { genres: [], results: [] };
+        if (p.endsWith('/external_ids')) return { imdb_id: 'tt0000001' };
+        return { results: [{ id: 1, title: 'A', popularity: 42.5 }] };
+    };
+    const { items } = await createTmdb({ fetchJson, raw: openDb(':memory:', ':memory:').raw }).discover({ type: 'movie' });
+    assert.equal(items[0].popularity, 42.5);
+});
