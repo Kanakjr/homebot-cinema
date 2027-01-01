@@ -253,7 +253,8 @@ class DownloadsManager {
         for (const id of Object.keys(this.downloads)) {
             const item = this.downloads[id];
             // by hash: Transmission hands out its numeric ids afresh after a restart, so an old id can name another torrent
-            const live = torrentsMap.get(item.hashString || item.torrentId);
+            // movedOut: the file was organized out of the torrent's folder, so the torrent says nothing about it any more
+            const live = item.movedOut ? null : torrentsMap.get(item.hashString || item.torrentId);
 
             if (live) {
                 item.progress = live.percentDone != null ? Number(live.percentDone) : item.progress;

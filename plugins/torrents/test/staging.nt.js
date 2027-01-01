@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { createStagingService } = require('../server/staging');
+const DownloadsManager = require('../../../server/downloads_manager');
 
 test('plans and hardlinks staged movie while skipping junk and preserving subtitles', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'torrents-stage-'));
@@ -192,3 +193,21 @@ test('copying does not block the server, and a second run waits its turn', async
     release();
     assert.equal((await first).movedTotal, 1);
 });
+
+for (const held of [true, false]) {
+    test(`after a move the download record points at the new file (torrent ${held ? 'still in' : 'gone from'} Transmission)`, async (t) => {
+        const f = moveFixture(t, {});
+        const vid = f.put('A.Film.2026.mp4');
+        const manager = new DownloadsManager(path.join(f.stagingDir, '..', 'data'));
+        manager.discoverLocalLibrary = () => [];
+        const torrents = [{ id: 1, hashString: 'aaa', status: 6, percentDone: 1, downloadDir: f.stagingDir, files: [{ name: 'Release.2026/A.Film.2026.mp4' }] }];
+        manager.transmission = { getTorrents: async () => (held ? torrents : []) };
+        manager.downloads.d = { id: 'd', hashString: 'aaa', torrentId: 1, type: 'movie', title: 'A Film', year: 2026, status: 'completed', downloadDir: f.stagingDir, filePath: vid };
+        const svc = createStagingService({ downloadsManager: manager, settings: { get: () => ({ stagingDir: f.stagingDir, moviesDir: f.moviesDir, tvDir: f.tvDir, organizeMode: 'move' }) } });
+        await svc.organize();
+        const target = path.join(f.moviesDir, 'A Film (2026)', 'A Film (2026).mp4');
+        const listed = await manager.listDownloads();
+        assert.deepEqual(listed.missing, []);
+        assert.deepEqual(listed.completed.map((d) => d.filePath), [target]);
+    });
+}

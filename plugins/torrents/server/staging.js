@@ -274,6 +274,14 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
                 }
             }
 
+            // the record follows its file, and no longer the torrent: the file is not where the torrent has it
+            const record = downloadsManager.downloads[item.id];
+            const moves = mode === 'move' ? placed.filter((p) => p.ok) : [];
+            if (record && moves.some((p) => p.from === record.filePath)) {
+                record.movedOut = true;
+                if (typeof downloadsManager.filesMoved === 'function') downloadsManager.filesMoved(moves);
+            }
+
             if (errors.length === 0 && placed.some((p) => p.ok)) {
                 const rec = downloadsManager.downloads[item.id];
                 if (rec) {
