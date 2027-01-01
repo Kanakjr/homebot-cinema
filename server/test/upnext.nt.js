@@ -204,3 +204,18 @@ test('continueWatching: new episodes do not push out a newer started title, and 
     assert.deepEqual((await upnext.continueWatching(1, { limit: 1, history: HISTORY })).map((i) => [i.id, i.name]), [['tt1', 'Film tt1']]);
     assert.deepEqual((await upnext.continueWatching(1)).map((i) => i.id), ['tt1']);
 }));
+
+test('GET /api/upnext/continue: ids as an object answers instead of rejecting the async handler', async () => {
+    const app = express();
+    U.registerUpNextRoutes(app, { upnext: {}, requireProfile: (req, _res, next) => { req.profile = { id: 1 }; next(); } });
+    const srv = app.listen(0);
+    const { error } = console;
+    console.error = () => {};
+    try {
+        const r = await fetch(`http://127.0.0.1:${srv.address().port}/api/upnext/continue?ids[toString]=1`, { signal: AbortSignal.timeout(5000) });
+        assert.equal(r.status, 500);
+    } finally {
+        console.error = error;
+        srv.close();
+    }
+});

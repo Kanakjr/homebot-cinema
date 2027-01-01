@@ -209,7 +209,9 @@ function createHistory({ raw, now = Date.now, keepDays = 730 }) {
     function csv({ profileId = null } = {}) {
         const cols = ['started', 'stopped', 'profile', 'login', 'title', 'type', 'season', 'episode', 'watched_minutes', 'percent', 'device', 'playback', 'source', 'meta_id', 'video_id'];
         const esc = (v) => {
-            const s = v === null || v === undefined ? '' : String(v);
+            let s = v === null || v === undefined ? '' : String(v);
+            // a title comes from the player: a spreadsheet would run one that starts like a formula
+            if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
             return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
         };
         const lines = rows({ from: 0, profileId }).map((r) => {

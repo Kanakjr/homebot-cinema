@@ -40,6 +40,7 @@ function createEngine({
             this.detected = saved ? saved.language : null;
             this.reader = null;
             this.playhead = 0;
+            this.end = null; // where the audio ends, once ffmpeg has read to it
             this.lastSeen = now();
             this.error = null;
             this.stats = { chunks: 0, whisperMs: 0, audioSec: 0, startedAt: now(), firstCueAt: null, restarts: 0 };
@@ -61,6 +62,8 @@ function createEngine({
             if (Number.isFinite(pos) && pos >= 0) this.playhead = pos;
             const target = this.uncoveredFrom(this.playhead);
             if (target - this.playhead > maxLeadSec) return this.backpressure();
+            // transcribed to the end: nothing left to read, a new ffmpeg would only redo the last second on every poll
+            if (this.end !== null && target >= this.end - 0.5) return undefined;
             const r = this.reader;
             if (!r || r.dead || target < r.bufStart - 2 || target > this.head() + 20) {
                 this.restart(target);
@@ -92,6 +95,7 @@ function createEngine({
             proc.on('error', (e) => { r.dead = true; this.error = `ffmpeg: ${e.message}`; });
             proc.on('close', (code) => {
                 r.eof = true;
+                r.code = code;
                 if (code && this.reader === r && !r.killed) {
                     this.error = `ffmpeg exited ${code}: ${r.stderr.trim().split('\n').pop() || ''}`.trim();
                     log.warn(`livesubs ${this.key}: ${this.error}`);
@@ -159,7 +163,12 @@ function createEngine({
                 r.buf = r.buf.subarray(Math.min(drop, r.buf.length));
                 r.bufStart += drop / BPS;
             }
-            if (job.eof) this.stopReader();
+            if (job.eof) {
+                if (r.code === 0) this.end = next; // a failed read also ends the stream, but not the file
+                this.stopReader();
+                // with no reader left the idle sweep skips this one, so the finished text is saved here
+                if (store) store.save(this.key, { cues: this.cues, ranges: this.ranges, language: this.detected });
+            }
             this.backpressure();
         }
 

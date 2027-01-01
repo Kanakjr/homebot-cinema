@@ -85,6 +85,8 @@ function register(ctx, { fetchImpl, chapterReader, detectorOptions, detectEveryM
 
     ctx.app.get('/api/skip/segments', async (req, res) => {
         res.set('Cache-Control', 'private, no-store');
+        // ?videoId[toString]=1 parses to an object that throws on String(): in an async handler that stops the whole server
+        if ([req.query.videoId, req.query.file].some((v) => v !== undefined && typeof v !== 'string')) return res.status(400).json({ error: 'bad_query' });
         const rawId = req.query.videoId;
         if (rawId !== undefined && rawId !== '' && !parseVideoId(rawId)) return res.status(400).json({ error: 'bad_video_id' });
         const r = await lookup(rawId, req.query.file);

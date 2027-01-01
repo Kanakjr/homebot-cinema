@@ -111,6 +111,8 @@ function register(ctx) {
         if (res.status === 404) return null;
         if (!res.ok) throw new Error(`mdblist_error_${res.status}`);
         const data = await res.json();
+        // an error answer has no ratings list; read as "not found" it would be saved as unrated for a week
+        if (!data || !Array.isArray(data.ratings)) throw new Error('mdblist_bad_response');
         return parseRatings(data);
     }
 
@@ -125,7 +127,8 @@ function register(ctx) {
         });
         if (!res.ok) throw new Error(`mdblist_batch_error_${res.status}`);
         const list = await res.json();
-        if (!Array.isArray(list)) return [];
+        // not a list is an error answer: read as "nothing found", every id would be saved as unrated for a week
+        if (!Array.isArray(list)) throw new Error('mdblist_batch_bad_response');
         return list.map(parseRatings).filter(Boolean);
     }
 

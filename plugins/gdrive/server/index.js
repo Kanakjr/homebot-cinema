@@ -5,7 +5,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { selectCandidates, watchMap } = require('./tiering');
+const { selectCandidates } = require('./tiering');
 const { profileHistory } = require('../../../server/sdk');
 
 /** Builds the plan and writes <dataDir>/tiering/{Movies,TV}.txt (paths relative to each local root). */
@@ -17,7 +17,8 @@ async function buildTieringPlan({ raw, library, downloads, sentinel, outDir, min
     const rows = files
         .filter((f) => local[f.type] && f.path.startsWith(String(local[f.type]) + path.sep))
         .map((f) => ({ ...f, root: local[f.type], rel: f.path.slice(String(local[f.type]).length + 1) }));
-    const watched = raw.prepare('SELECT id FROM profiles').all().map((p) => watchMap(profileHistory(raw, p.id, 100000)));
+    // profileHistory returns entries already; watchMap takes the stored buckets and found nothing in them
+    const watched = raw.prepare('SELECT id FROM profiles').all().map((p) => new Map(profileHistory(raw, p.id, 100000).map((h) => [h.id, h])));
     // fail closed: if Transmission cannot be asked, this throws and nothing is a candidate
     const torrents = await downloads.transmission.getTorrents(['downloadDir', 'name', 'files']);
     const torrentPaths = new Set();

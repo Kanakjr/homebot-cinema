@@ -332,3 +332,43 @@ test('livesubs isolates sessions across logins', async () => {
         assert.equal((await fetch(`${base}/api/livesubs/${opened.id}/close`, { method: 'POST', headers: { 'x-test-user': 'bob@example.com' } })).status, 403);
     });
 });
+
+test('open: a body field that is an object is refused instead of rejecting the async handler', async () => {
+    const { app } = setup();
+    await withServer(app, async (base) => {
+        for (const body of [{ infoHash: 'a'.repeat(40), fileIdx: 0, position: { toString: 1, valueOf: 1 } }, { file: 'lf_1', language: { toString: 1 } }]) {
+            const res = await fetch(`${base}/api/livesubs/open`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(5000) });
+            assert.equal(res.status, 400);
+        }
+    });
+});
+
+test('engine: a transcript finished to the end of the file is saved without waiting for a close', async () => {
+    const sp = fakeSpawn();
+    const saved = [];
+    const store = { load: () => null, save: (key, v) => saved.push({ key, ...v }) };
+    const whisper = fakeWhisper((sec) => [{ start: 0.5, end: sec - 0.1, text: 'the end' }]);
+    const engine = createEngine({ whisper, spawn: sp.spawn, log: QUIET, store });
+    engine.open({ key: 'k', input: '/TV/x.mkv', position: 0 });
+    sp.procs[0].stdout.write(pcm(5));
+    sp.procs[0].end();
+    await tick();
+    await tick();
+    assert.equal(saved.length, 1);
+    assert.deepEqual(saved[0].cues.map((c) => c.text), ['the end']);
+    engine.close();
+});
+
+test('engine: polling after the end of the file does not start ffmpeg again', async () => {
+    const sp = fakeSpawn();
+    const whisper = fakeWhisper((sec) => [{ start: 0.5, end: sec - 0.1, text: 'the end' }]);
+    const engine = createEngine({ whisper, spawn: sp.spawn, log: QUIET });
+    const t = engine.open({ key: 'k', input: '/TV/x.mkv', position: 0 });
+    sp.procs[0].stdout.write(pcm(5));
+    sp.procs[0].end();
+    await tick();
+    await tick();
+    t.touch(4);
+    assert.equal(sp.procs.length, 1);
+    engine.close();
+});

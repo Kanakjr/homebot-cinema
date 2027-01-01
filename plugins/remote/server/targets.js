@@ -149,6 +149,7 @@ function createTargetRegistry({ now = Date.now, ttlMs = TARGET_TTL_MS } = {}) {
             state: existing && !closed ? existing.state : 'idle',
             nowPlaying: existing && !closed ? existing.nowPlaying : null,
             pendingCommands: existing ? existing.pendingCommands : [],
+            activeControllers: existing ? existing.activeControllers : undefined,
             res: existing ? existing.res : null,
             login: actorLogin || (existing ? existing.login : null),
             profile: (who && who.profile) || (existing ? existing.profile : null),
