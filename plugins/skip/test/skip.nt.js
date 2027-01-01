@@ -72,6 +72,11 @@ test('chapter titles map to segment types', () => {
     for (const [title, type] of Object.entries(cases)) assert.equal(S.chapterType(title), type, title);
 });
 
+test('chapters: OP and ED count only as the whole title', () => {
+    assert.deepEqual(['OP', 'ED', 'OP 1', 'ed2'].map((t) => S.chapterType(t)), ['intro', 'credits', 'intro', 'credits']);
+    assert.deepEqual(['Shaun and Ed', 'The Op'].map((t) => S.chapterType(t)), [null, null]);
+});
+
 test('chapters: first of each type wins, back-to-back chapters of one type merge', () => {
     const ch = (s, e, title) => ({ start_time: String(s), end_time: String(e), tags: { title } });
     const out = S.fromChapters([ch(0, 5, 'Prologue'), ch(5, 60, 'Intro'), ch(60, 1200, 'Chapter 2'), ch(1200, 1260, 'Credits'), ch(1260, 1290, 'Credits'), ch(1290, 1300, 'Intro')]);

@@ -58,9 +58,12 @@ function chapterType(title) {
     const t = String(title || '').trim();
     if (!t) return null;
     if (/\b(post|mid|after)[\s._-]*credits?\b|\bstinger\b/i.test(t)) return 'postcredits';
-    if (/\b(intro(duction)?|opening|op|title sequence|main titles?)\b/i.test(t)) return 'intro';
+    // "OP" and "ED" (anime) only as the whole title: as words they are in "Shaun and Ed" too
+    const short = /^(op|ed)[\s._-]*\d*$/i.exec(t);
+    if (short) return short[1].toLowerCase() === 'op' ? 'intro' : 'credits';
+    if (/\b(intro(duction)?|opening|title sequence|main titles?)\b/i.test(t)) return 'intro';
     if (/\b(recap|previously)\b/i.test(t)) return 'recap';
-    if (/\b(credits?|ending|end titles?|outro|ed|closing)\b/i.test(t)) return 'credits';
+    if (/\b(credits?|ending|end titles?|outro|closing)\b/i.test(t)) return 'credits';
     return null;
 }
 
