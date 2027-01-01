@@ -358,3 +358,17 @@ test('engine: a transcript finished to the end of the file is saved without wait
     assert.deepEqual(saved[0].cues.map((c) => c.text), ['the end']);
     engine.close();
 });
+
+test('engine: polling after the end of the file does not start ffmpeg again', async () => {
+    const sp = fakeSpawn();
+    const whisper = fakeWhisper((sec) => [{ start: 0.5, end: sec - 0.1, text: 'the end' }]);
+    const engine = createEngine({ whisper, spawn: sp.spawn, log: QUIET });
+    const t = engine.open({ key: 'k', input: '/TV/x.mkv', position: 0 });
+    sp.procs[0].stdout.write(pcm(5));
+    sp.procs[0].end();
+    await tick();
+    await tick();
+    t.touch(4);
+    assert.equal(sp.procs.length, 1);
+    engine.close();
+});
