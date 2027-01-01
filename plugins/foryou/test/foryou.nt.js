@@ -381,7 +381,6 @@ test('a show with finished episodes still counts for, however little of the next
     assert.ok(weight({ ...early, everFinished: false }) < 0, 'something dropped after three minutes still counts against');
 });
 
-
 test('cache rows too old to be served are dropped, so exclude lists do not pile up', () => {
     const db = openDb(':memory:', ':memory:');
     db.migratePlugin('foryou', MIGRATIONS);
