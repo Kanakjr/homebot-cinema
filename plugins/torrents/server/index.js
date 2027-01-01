@@ -113,15 +113,15 @@ function register(ctx) {
     if (typeof warmTimer.unref === 'function') warmTimer.unref();
 
     // Background staging check: only auto-organizes when admin explicitly sets organizeMode to 'move' or 'hardlink'.
-    const stagingTimer = setInterval(() => {
+    const stagingTimer = setInterval(async () => {
         try {
             const mode = settings.get().organizeMode;
             if (mode === 'move' || mode === 'hardlink') {
                 const plan = staging.planStaged();
-                if (plan.items.length > 0) staging.organize();
+                if (plan.items.length > 0) await staging.organize();
             }
         } catch (e) {
-            ctx.log.warn('staging auto-check failed:', e.message);
+            if (e.message !== 'already_running') ctx.log.warn('staging auto-check failed:', e.message);
         }
     }, 2 * 60 * 1000);
     if (typeof stagingTimer.unref === 'function') stagingTimer.unref();

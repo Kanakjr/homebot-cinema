@@ -300,11 +300,11 @@ function registerTorrentsRoutes(app, { prowlarr, charts, trending, settings, sta
         res.json(staging.planStaged());
     });
 
-    app.post('/api/torrents/staging/organize', ...adminGuard, (req, res) => {
+    app.post('/api/torrents/staging/organize', ...adminGuard, async (req, res) => {
         try {
             if (!staging) return res.status(503).json({ error: 'staging_unavailable' });
             const b = req.body || {};
-            const result = staging.organize({
+            const result = await staging.organize({
                 ids: Array.isArray(b.ids) ? b.ids : null,
                 modeOverride: b.mode === 'move' || b.mode === 'hardlink' ? b.mode : null,
             });

@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 const { createStagingService } = require('../server/staging');
 
-test('plans and hardlinks staged movie while skipping junk and preserving subtitles', () => {
+test('plans and hardlinks staged movie while skipping junk and preserving subtitles', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'torrents-stage-'));
     const origRoots = process.env.MEDIA_ROOTS;
     try {
@@ -56,7 +56,7 @@ test('plans and hardlinks staged movie while skipping junk and preserving subtit
         assert.equal(plan.items[0].moves.length, 2);
         assert.equal(plan.items[0].junk.length, 2);
 
-        const res = svc.organize({ modeOverride: 'hardlink' });
+        const res = await svc.organize({ modeOverride: 'hardlink' });
         assert.equal(res.movedTotal, 2);
         // Hardlink preserves staged original for seeding.
         assert.ok(fs.existsSync(vid));
@@ -77,7 +77,7 @@ test('plans and hardlinks staged movie while skipping junk and preserving subtit
             id: 'dl_2', title: 'Second Film', type: 'movie', year: 2026,
             status: 'completed', downloadDir: stagingDir, filePath: vid2, isPack: false,
         };
-        const moveRes = svc.organize({ ids: ['dl_2'], modeOverride: 'move' });
+        const moveRes = await svc.organize({ ids: ['dl_2'], modeOverride: 'move' });
         assert.equal(moveRes.movedTotal, 1);
         assert.equal(fs.existsSync(vid2), false);
         assert.equal(fs.existsSync(nfo2), false);
@@ -118,7 +118,7 @@ const moveFixture = (t, record) => {
     return { ...dirs, release, put, svc };
 };
 
-test('move mode keeps a staged file whose target already exists', (t) => {
+test('move mode keeps a staged file whose target already exists', async (t) => {
     const f = moveFixture(t, { title: 'A Film' });
     const vid = f.put('A.Film.2026.720p.mkv');
     const art = f.put('Art/cover.jpg');
@@ -127,7 +127,7 @@ test('move mode keeps a staged file whose target already exists', (t) => {
     fs.mkdirSync(path.dirname(existing), { recursive: true });
     fs.writeFileSync(existing, 'old');
 
-    const res = f.svc(vid).organize();
+    const res = await f.svc(vid).organize();
     assert.equal(res.movedTotal, 0);
     assert.ok(fs.existsSync(vid));
     assert.ok(fs.existsSync(art));
@@ -135,14 +135,60 @@ test('move mode keeps a staged file whose target already exists', (t) => {
     assert.equal(fs.readFileSync(existing, 'utf8'), 'old');
 });
 
-test('a film with "sample" in its name is not deleted as a release sample', (t) => {
+test('a film with "sample" in its name is not deleted as a release sample', async (t) => {
     const f = moveFixture(t, { title: 'Free Sample' });
     const vid = f.put('Free.Sample.2026.720p.mkv', 300 * 1024 * 1024);
     const sub = f.put('Free.Sample.2026.en.srt');
-    const res = f.svc(vid).organize();
+    const res = await f.svc(vid).organize();
     assert.equal(res.movedTotal, 2);
     assert.deepEqual(res.results[0].junkRemoved, []);
     assert.equal(fs.existsSync(sub), false);
     assert.ok(fs.existsSync(path.join(f.moviesDir, 'Free Sample (2026)', 'Subs', 'Free.Sample.2026.en.srt')));
     assert.ok(fs.existsSync(path.join(f.moviesDir, 'Free Sample (2026)', 'Free Sample (2026) (720p).mkv')));
+});
+
+// staging and the library on different drives
+const otherDrive = (t) => {
+    const fail = () => { throw Object.assign(new Error('EXDEV'), { code: 'EXDEV' }); };
+    const { renameSync, linkSync } = fs;
+    t.mock.method(fs, 'renameSync', (from, to) => (from.includes(`${path.sep}staging${path.sep}`) ? fail() : renameSync(from, to)));
+    t.mock.method(fs, 'linkSync', (from, to) => (from.includes(`${path.sep}staging${path.sep}`) ? fail() : linkSync(from, to)));
+};
+
+for (const [what, copy] of [
+    ['fails midway', async (_from, to) => { fs.writeFileSync(to, ''); throw new Error('ENOSPC'); }],
+    ['comes out short', async (_from, to) => { fs.writeFileSync(to, ''); }],
+]) {
+    test(`a copy to another drive that ${what} leaves no target and keeps the source`, async (t) => {
+        const f = moveFixture(t, { title: 'A Film' });
+        const vid = f.put('A.Film.2026.mkv', 1000);
+        const target = path.join(f.moviesDir, 'A Film (2026)');
+        otherDrive(t);
+        const broken = t.mock.method(fs.promises, 'copyFile', copy);
+        const res = await f.svc(vid).organize();
+        assert.equal(res.movedTotal, 0);
+        assert.equal(res.results[0].errors.length, 1);
+        assert.ok(fs.existsSync(vid));
+        assert.deepEqual(fs.readdirSync(target), []);
+        broken.mock.restore();
+        assert.equal((await f.svc(vid).organize()).movedTotal, 1);
+        assert.deepEqual(fs.readdirSync(target), ['A Film (2026).mkv']);
+        assert.equal(fs.statSync(path.join(target, 'A Film (2026).mkv')).size, 1000);
+        assert.equal(fs.existsSync(vid), false);
+    });
+}
+
+test('copying does not block the server, and a second run waits its turn', async (t) => {
+    const f = moveFixture(t, { title: 'A Film' });
+    const vid = f.put('A.Film.2026.mkv', 10);
+    otherDrive(t);
+    let release;
+    const { copyFile } = fs.promises;
+    t.mock.method(fs.promises, 'copyFile', async (...a) => { await new Promise((r) => { release = r; }); return copyFile(...a); });
+    const svc = f.svc(vid);
+    const first = svc.organize();
+    await new Promise((r) => setTimeout(r, 20));
+    await assert.rejects(async () => svc.organize(), { message: 'already_running', status: 409 });
+    release();
+    assert.equal((await first).movedTotal, 1);
 });

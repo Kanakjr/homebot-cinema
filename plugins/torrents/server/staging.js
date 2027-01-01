@@ -4,6 +4,7 @@
 // plus disk-space guard helpers. Never overwrites existing files and never leaves media roots.
 
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 const { parseName, isVideoFile, isInsideRoots, mediaRoots } = require('../../../server/sdk');
 
@@ -179,36 +180,50 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
         return { mode: cfg.organizeMode, stagingDir: cfg.stagingDir, moviesDir: cfg.moviesDir, tvDir: cfg.tvDir, items };
     }
 
-    function placeFile(from, to, mode) {
-        if (fs.existsSync(to)) return { skipped: 'exists', from, to };
-        fs.mkdirSync(path.dirname(to), { recursive: true });
-        if (mode === 'hardlink') {
-            try {
-                fs.linkSync(from, to);
-                return { ok: true, method: 'hardlink', from, to };
-            } catch (e) {
-                // Cross-device link (EXDEV): fall back to copy so we never destroy the seeding file.
-                if (e.code === 'EXDEV') {
-                    fs.copyFileSync(from, to);
-                    return { ok: true, method: 'copy', from, to };
-                }
-                throw e;
-            }
-        }
+    // To another drive: copied beside the target under a temporary name, and given the real name only when complete, so
+    // a copy cut short is never taken for the file. Not blocking: a film takes minutes.
+    async function copyVerified(from, to) {
+        const tmp = path.join(path.dirname(to), `.${crypto.randomBytes(8).toString('hex')}.partial`);
         try {
-            fs.renameSync(from, to);
-            return { ok: true, method: 'move', from, to };
-        } catch (e) {
-            if (e.code === 'EXDEV') {
-                fs.copyFileSync(from, to);
-                fs.unlinkSync(from);
-                return { ok: true, method: 'move-copy', from, to };
+            const before = fs.statSync(from);
+            await fs.promises.copyFile(from, tmp, fs.constants.COPYFILE_EXCL);
+            const after = fs.statSync(from);
+            if (fs.statSync(tmp).size !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs) {
+                throw new Error('copy_incomplete');
             }
-            throw e;
+            if (fs.existsSync(to)) return false; // taken while copying: never overwrite
+            fs.renameSync(tmp, to);
+            return true;
+        } finally {
+            fs.rmSync(tmp, { force: true });
         }
     }
 
-    function organize({ ids = null, modeOverride = null } = {}) {
+    async function placeFile(from, to, mode) {
+        if (fs.existsSync(to)) return { skipped: 'exists', from, to };
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        try {
+            if (mode === 'hardlink') fs.linkSync(from, to);
+            else fs.renameSync(from, to);
+            return { ok: true, method: mode === 'hardlink' ? 'hardlink' : 'move', from, to };
+        } catch (e) {
+            if (e.code !== 'EXDEV') throw e;
+        }
+        if (!await copyVerified(from, to)) return { skipped: 'exists', from, to };
+        if (mode === 'hardlink') return { ok: true, method: 'copy', from, to };
+        fs.unlinkSync(from); // only now that the copy is in place and complete
+        return { ok: true, method: 'move-copy', from, to };
+    }
+
+    // one run at a time: a copy outlasts the two minutes between automatic checks
+    let running = false;
+    function organize(options) {
+        if (running) throw Object.assign(new Error('already_running'), { status: 409 });
+        running = true;
+        return run(options).finally(() => { running = false; });
+    }
+
+    async function run({ ids = null, modeOverride = null } = {}) {
         const cfg = settings.get();
         const mode = modeOverride === 'move' || modeOverride === 'hardlink'
             ? modeOverride
@@ -233,7 +248,7 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
                     continue;
                 }
                 try {
-                    const res = placeFile(m.from, m.to, mode);
+                    const res = await placeFile(m.from, m.to, mode);
                     placed.push(res);
                     if (res.ok) movedTotal++;
                 } catch (e) {
