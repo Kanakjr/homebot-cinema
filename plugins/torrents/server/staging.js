@@ -117,7 +117,7 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
         if (isSample || JUNK_RE.test(base)) {
             return { action: 'junk', from: fileObj.full, to: null, reason: isSample ? 'sample' : 'junk' };
         }
-        const isVid = isVideoFile(base);
+        const isVid = isVideoFile(base) && !/\.tmp\.mp4$/i.test(base); // a conversion not finished
         const isSub = SUB_RE.test(base);
         if (!isVid && !isSub) {
             return { action: 'ignore', from: fileObj.full, to: null, reason: 'other' };
@@ -190,6 +190,9 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
             if (firstSeg === '..') continue; // no longer in staging
             // directly in stagingDir (a pack of one file): that file, never the whole of stagingDir
             const scanTarget = firstSeg && !firstSeg.startsWith('.') ? path.join(cfg.stagingDir, firstSeg) : (leftover ? rootCandidate : rec.filePath);
+            // being converted: ffmpeg is still writing beside the source, and a move would take the half-written file
+            const converting = [...(downloadsManager.remuxingJobs || [])];
+            if (converting.some((p) => p === scanTarget || p.startsWith(scanTarget + path.sep))) continue;
             const files = walkFiles(scanTarget);
             const whole = new Map();
             for (const f of files.filter((x) => isVideoFile(x.rel) && !SAMPLE_RE.test(x.rel))) {

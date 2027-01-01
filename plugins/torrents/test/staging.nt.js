@@ -324,3 +324,17 @@ test('a hardlink run that partly failed can be finished', async (t) => {
     assert.deepEqual(svc.planStaged().items, []);
     assert.ok(fs.existsSync(vid) && fs.existsSync(sub));
 });
+
+test('a download being converted waits, and a half-written conversion is never moved', async (t) => {
+    const f = moveFixture(t, { title: 'A Film' });
+    const vid = f.put('A.Film.mkv', 30);
+    const half = f.put('A.Film.mp4.tmp.mp4', 40);
+    const jobs = new Set([vid]);
+    const manager = { downloads: { d: { id: 'd', type: 'movie', title: 'A Film', year: 2026, status: 'completed', downloadDir: f.stagingDir, filePath: vid } }, remuxingJobs: jobs };
+    const svc = createStagingService({ downloadsManager: manager, settings: { get: () => ({ stagingDir: f.stagingDir, moviesDir: f.moviesDir, tvDir: f.tvDir, organizeMode: 'move' }) } });
+    assert.deepEqual(svc.planStaged().items, []);
+    jobs.clear(); // e.g. the conversion was cut off by a restart
+    await svc.organize();
+    assert.ok(fs.existsSync(half));
+    assert.equal(fs.statSync(path.join(f.moviesDir, 'A Film (2026)', 'A Film (2026).mkv')).size, 30);
+});
