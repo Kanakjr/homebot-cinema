@@ -158,25 +158,31 @@ function registerProfileRoutes(app, { db, secret, dataPath, ownerName = '', admi
     });
 
     // ---- PIN ----
+    // Every route that takes a PIN counts wrong guesses and honours the lockout. Answers the request and returns false
+    // when the PIN is not accepted.
+    function pinAccepted(res, p, pin) {
+        const now = Date.now();
+        if (p.pin_locked_until && p.pin_locked_until > now) {
+            bad(res, 429, 'locked', { retryAfterSec: Math.ceil((p.pin_locked_until - now) / 1000) });
+            return false;
+        }
+        if (!P.checkPin(pin, p.pin_hash)) {
+            const fails = p.pin_fail_count + 1;
+            const lock = fails >= P.MAX_PIN_FAILS;
+            raw.prepare('UPDATE profiles SET pin_fail_count=?, pin_locked_until=? WHERE id=?')
+                .run(lock ? 0 : fails, lock ? now + P.LOCK_MS : null, p.id);
+            if (lock) bad(res, 429, 'locked', { retryAfterSec: P.LOCK_MS / 1000 });
+            else bad(res, 401, 'bad_pin', { remaining: P.MAX_PIN_FAILS - fails });
+            return false;
+        }
+        raw.prepare('UPDATE profiles SET pin_fail_count=0, pin_locked_until=NULL WHERE id=?').run(p.id);
+        return true;
+    }
+
     app.post('/api/profiles/:id/unlock', (req, res) => {
         const p = getProfile(req.params.id);
         if (!p) return bad(res, 404, 'not_found');
-        const now = Date.now();
-        if (p.pin_locked_until && p.pin_locked_until > now) {
-            return bad(res, 429, 'locked', { retryAfterSec: Math.ceil((p.pin_locked_until - now) / 1000) });
-        }
-        if (p.pin_hash) {
-            if (!P.checkPin(req.body && req.body.pin, p.pin_hash)) {
-                const fails = p.pin_fail_count + 1;
-                const lock = fails >= P.MAX_PIN_FAILS;
-                raw.prepare('UPDATE profiles SET pin_fail_count=?, pin_locked_until=? WHERE id=?')
-                    .run(lock ? 0 : fails, lock ? now + P.LOCK_MS : null, p.id);
-                return lock
-                    ? bad(res, 429, 'locked', { retryAfterSec: P.LOCK_MS / 1000 })
-                    : bad(res, 401, 'bad_pin', { remaining: P.MAX_PIN_FAILS - fails });
-            }
-            raw.prepare('UPDATE profiles SET pin_fail_count=0, pin_locked_until=NULL WHERE id=?').run(p.id);
-        }
+        if (p.pin_hash && !pinAccepted(res, p, req.body && req.body.pin)) return undefined;
         res.json(tokens.issue(p.id, req.login.email));
     });
 
@@ -186,7 +192,7 @@ function registerProfileRoutes(app, { db, secret, dataPath, ownerName = '', admi
         const b = req.body || {};
         if (!P.validPin(b.pin)) return bad(res, 400, 'invalid_pin');
         if (!p.pin_hash && !req.login.isAdmin && !isCreator(req, p)) return bad(res, 403, 'forbidden');
-        if (!req.login.isAdmin && p.pin_hash && !P.checkPin(b.currentPin, p.pin_hash)) return bad(res, 401, 'bad_pin');
+        if (!req.login.isAdmin && p.pin_hash && !pinAccepted(res, p, b.currentPin)) return undefined;
         raw.prepare('UPDATE profiles SET pin_hash=?, pin_fail_count=0, pin_locked_until=NULL WHERE id=?').run(P.hashPin(b.pin), p.id);
         db.audit(req.login.email, p.id, 'profile.pin_set', null);
         res.json({ success: true, ...tokens.issue(p.id, req.login.email) });
@@ -196,7 +202,7 @@ function registerProfileRoutes(app, { db, secret, dataPath, ownerName = '', admi
         const p = getProfile(req.params.id);
         if (!p) return bad(res, 404, 'not_found');
         if (!p.pin_hash && !req.login.isAdmin && !isCreator(req, p)) return bad(res, 403, 'forbidden');
-        if (!req.login.isAdmin && p.pin_hash && !P.checkPin(req.body && req.body.currentPin, p.pin_hash)) return bad(res, 401, 'bad_pin');
+        if (!req.login.isAdmin && p.pin_hash && !pinAccepted(res, p, req.body && req.body.currentPin)) return undefined;
         raw.prepare('UPDATE profiles SET pin_hash=NULL, pin_fail_count=0, pin_locked_until=NULL WHERE id=?').run(p.id);
         db.audit(req.login.email, p.id, 'profile.pin_remove', null);
         res.json({ success: true });

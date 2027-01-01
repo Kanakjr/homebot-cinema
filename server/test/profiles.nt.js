@@ -255,3 +255,17 @@ test('avatar presets: an install\'s own data/avatar-presets folder replaces the 
     assert.equal(dir, path.join(data, 'avatar-presets'));
     assert.deepEqual(P.loadPresetCatalog(dir).map((c) => c.key), ['luffy'], 'only the install\'s own set is offered');
 });
+
+test('PIN change and remove count wrong current PINs and honour the lockout', async () => {
+    const t = await boot();
+    const p = (await t.call('POST', '/api/profiles', { body: { name: 'Guess', pin: '1234' } })).json;
+    for (let i = 0; i < 4; i++) {
+        const url = i % 2 ? `/api/profiles/${p.id}/pin/remove` : `/api/profiles/${p.id}/pin`;
+        assert.equal((await t.call('POST', url, { body: { pin: '0000', currentPin: '9999' } })).status, 401);
+    }
+    assert.equal((await t.call('POST', `/api/profiles/${p.id}/pin/remove`, { body: { currentPin: '9999' } })).status, 429);
+    assert.equal((await t.call('POST', `/api/profiles/${p.id}/pin/remove`, { body: { currentPin: '1234' } })).status, 429, 'correct PIN rejected while locked');
+    assert.equal((await t.call('POST', `/api/profiles/${p.id}/pin`, { body: { pin: '2222', currentPin: '1234' } })).status, 429);
+    assert.equal((await t.call('POST', `/api/profiles/${p.id}/unlock`, { body: { pin: '1234' } })).status, 429);
+    t.close();
+});
