@@ -138,8 +138,11 @@ test('move mode keeps a staged file whose target already exists', (t) => {
 test('a film with "sample" in its name is not deleted as a release sample', (t) => {
     const f = moveFixture(t, { title: 'Free Sample' });
     const vid = f.put('Free.Sample.2026.720p.mkv', 300 * 1024 * 1024);
+    const sub = f.put('Free.Sample.2026.en.srt');
     const res = f.svc(vid).organize();
-    assert.equal(res.movedTotal, 1);
+    assert.equal(res.movedTotal, 2);
     assert.deepEqual(res.results[0].junkRemoved, []);
+    assert.equal(fs.existsSync(sub), false);
+    assert.ok(fs.existsSync(path.join(f.moviesDir, 'Free Sample (2026)', 'Subs', 'Free.Sample.2026.en.srt')));
     assert.ok(fs.existsSync(path.join(f.moviesDir, 'Free Sample (2026)', 'Free Sample (2026) (720p).mkv')));
 });

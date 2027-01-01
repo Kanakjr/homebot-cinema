@@ -104,7 +104,7 @@ function createStagingService({ downloadsManager, library, settings, events, hoo
 
     function buildTargetForFile(record, fileObj, cfg) {
         const base = path.basename(fileObj.rel);
-        const isSample = SAMPLE_RE.test(fileObj.rel) && !(isVideoFile(base) && fileObj.size >= MAX_SAMPLE_BYTES);
+        const isSample = isVideoFile(base) && SAMPLE_RE.test(fileObj.rel) && fileObj.size < MAX_SAMPLE_BYTES;
         if (isSample || JUNK_RE.test(base)) {
             return { action: 'junk', from: fileObj.full, to: null, reason: isSample ? 'sample' : 'junk' };
         }
