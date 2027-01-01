@@ -103,3 +103,22 @@ test('batch: an error answer that is not a list is not saved as "no rating"', as
         srv.close();
     }
 });
+
+test('single lookup: an error answer is reported, not saved as "no rating"', async () => {
+    const app = express();
+    const { ctx } = fakeCtx({ id: 'mdblist', app, db: openDb(':memory:', ':memory:'), env: { MDBLIST_API_KEY: 'test-key' } });
+    const api = register(ctx);
+    const srv = app.listen(0);
+    const realFetch = global.fetch;
+    global.fetch = async (url, opts) => (String(url).startsWith('https://api.mdblist.com/')
+        ? { ok: true, status: 200, json: async () => ({ error: 'API Limit Reached!' }) }
+        : realFetch(url, opts));
+    try {
+        const r = await realFetch(`http://127.0.0.1:${srv.address().port}/api/mdblist/movie/tt0111161`);
+        assert.equal(r.status, 502);
+        assert.equal(api.getCached('tt0111161'), null);
+    } finally {
+        global.fetch = realFetch;
+        srv.close();
+    }
+});

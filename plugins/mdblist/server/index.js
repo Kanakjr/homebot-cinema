@@ -111,6 +111,8 @@ function register(ctx) {
         if (res.status === 404) return null;
         if (!res.ok) throw new Error(`mdblist_error_${res.status}`);
         const data = await res.json();
+        // an error answer has no ratings list; read as "not found" it would be saved as unrated for a week
+        if (!data || !Array.isArray(data.ratings)) throw new Error('mdblist_bad_response');
         return parseRatings(data);
     }
 
