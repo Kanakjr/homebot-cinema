@@ -44,7 +44,7 @@ test('"top-rated documentaries on Netflix" becomes the right TMDB discover query
     assert.equal(q['vote_count.gte'], 200);
     assert.equal(q.sort_by, 'vote_average.desc');
     assert.equal(q.include_adult, 'false');
-    assert.deepEqual(r.items[0], { id: 'tt0000001', tmdbId: 1, type: 'movie', name: 'Doc One', year: 2020, poster: 'https://image.tmdb.org/t/p/w342/1.jpg', rating: 8, votes: 900, overview: 'x', language: 'en', genreIds: [] });
+    assert.deepEqual(r.items[0], { id: 'tt0000001', tmdbId: 1, type: 'movie', name: 'Doc One', year: 2020, poster: 'https://image.tmdb.org/t/p/w342/1.jpg', rating: 8, votes: 900, popularity: 0, overview: 'x', language: 'en', genreIds: [] });
     assert.equal(r.totalPages, 3);
 });
 
